@@ -40,6 +40,7 @@
 
 module r88_decoder (
 	input 		sysClock,
+	input 		clkEn,			// clock enable: a step ends only on a sysClock edge with clkEn high
 	output reg	readMem,
 	output reg	writeMem,
 	inout 		[7:0] intD,
@@ -926,71 +927,73 @@ end
 // ---------------------------------------------------------------------------
 
 always @(posedge sysClock) begin
-	r_nmiPrev <= nmiReq;
-	if (nmiEdge) r_nmiPending <= 1'b1;
+	if (clkEn) begin
+		r_nmiPrev <= nmiReq;
+		if (nmiEdge) r_nmiPending <= 1'b1;
 
-	// Opcode fetch; K is cleared by every instruction except BRK
-	if (!r_init && (r_step == S1N)) begin
-		r_opcode <= intD;
-		r_breakFlag <= 1'b0;
-	end
+		// Opcode fetch; K is cleared by every instruction except BRK
+		if (!r_init && (r_step == S1N)) begin
+			r_opcode <= intD;
+			r_breakFlag <= 1'b0;
+		end
 
-	if (!resetReq) begin
-		// RESET: abort and run the RST microcode (repeats while held low)
-		r_init <= 1'b0;
-		r_opcode <= OP_RST;
-		r_step <= S2N;
-		r_hwInt <= 1'b1;
-	end
-	else if (stall) begin
-		// hold step
-	end
-	else if (lastStep) begin
-		r_init <= 1'b0;
-		if (r_nmiPending || nmiEdge) begin
-			r_opcode <= OP_BRK;
-			r_vector <= VEC_NMI;
-			r_hwInt <= 1'b1;
+		if (!resetReq) begin
+			// RESET: abort and run the RST microcode (repeats while held low)
+			r_init <= 1'b0;
+			r_opcode <= OP_RST;
 			r_step <= S2N;
-			r_nmiPending <= 1'b0;
-		end
-		else if (!irq && irqEnNext) begin
-			r_opcode <= OP_BRK;
-			r_vector <= VEC_IRQ;
 			r_hwInt <= 1'b1;
-			r_step <= S2N;
 		end
-		else begin
-			r_vector <= VEC_IRQ;		// BRK uses the IRQ vector
-			r_hwInt <= 1'b0;
-			r_step <= S1N;
+		else if (stall) begin
+			// hold step
 		end
-	end
-	else r_step <= r_step + 4'd1;
+		else if (lastStep) begin
+			r_init <= 1'b0;
+			if (r_nmiPending || nmiEdge) begin
+				r_opcode <= OP_BRK;
+				r_vector <= VEC_NMI;
+				r_hwInt <= 1'b1;
+				r_step <= S2N;
+				r_nmiPending <= 1'b0;
+			end
+			else if (!irq && irqEnNext) begin
+				r_opcode <= OP_BRK;
+				r_vector <= VEC_IRQ;
+				r_hwInt <= 1'b1;
+				r_step <= S2N;
+			end
+			else begin
+				r_vector <= VEC_IRQ;		// BRK uses the IRQ vector
+				r_hwInt <= 1'b0;
+				r_step <= S1N;
+			end
+		end
+		else r_step <= r_step + 4'd1;
 
-	if (szOutEn) begin
-		r_signFlag <= aluSign;
-		r_zeroFlag <= aluZero;
-	end
-	if (z16En) r_zeroFlag <= aluZero16;
-	if (cOutEn) r_carryFlag <= cInv ? ~carryOut : carryOut;
+		if (szOutEn) begin
+			r_signFlag <= aluSign;
+			r_zeroFlag <= aluZero;
+		end
+		if (z16En) r_zeroFlag <= aluZero16;
+		if (cOutEn) r_carryFlag <= cInv ? ~carryOut : carryOut;
 
-	case (flagSel)
-		FLAG_C:   r_carryFlag <= flagVal;
-		FLAG_D:   r_decMode <= flagVal;
-		FLAG_IEN: r_irqEn <= flagVal;
-		FLAG_K:   r_breakFlag <= flagVal;
-		default: ; // none
-	endcase
+		case (flagSel)
+			FLAG_C:   r_carryFlag <= flagVal;
+			FLAG_D:   r_decMode <= flagVal;
+			FLAG_IEN: r_irqEn <= flagVal;
+			FLAG_K:   r_breakFlag <= flagVal;
+			default: ; // none
+		endcase
 
-	// Writing P (PLP, RTI) loads the flags from the bus: S Z C I D K - -
-	if (regWrite && (regSel == REG_P)) begin
-		r_signFlag <= intD[7];
-		r_zeroFlag <= intD[6];
-		r_carryFlag <= intD[5];
-		r_irqEn <= ~intD[4];
-		r_decMode <= intD[3];
-		r_breakFlag <= intD[2];
+		// Writing P (PLP, RTI) loads the flags from the bus: S Z C I D K - -
+		if (regWrite && (regSel == REG_P)) begin
+			r_signFlag <= intD[7];
+			r_zeroFlag <= intD[6];
+			r_carryFlag <= intD[5];
+			r_irqEn <= ~intD[4];
+			r_decMode <= intD[3];
+			r_breakFlag <= intD[2];
+		end
 	end
 end
 

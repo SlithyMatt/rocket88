@@ -22,17 +22,20 @@ wire readMem, writeMem;
 
 reg [7:0] mem [0:65535];
 
-assign extD = readMem ? mem[extA] : 8'bz;
+wire [7:0] cpuDOut;
+assign extD = readMem ? mem[extA] : (writeMem ? cpuDOut : 8'bz);
 always @(posedge sysClock) if (writeMem) mem[extA] <= extD;
 
 Rocket88 cpu (
-	.extD(extD),
+	.dIn(extD),
+	.dOut(cpuDOut),
 	.readMem(readMem),
 	.writeMem(writeMem),
 	.resetReq(1'b1),
 	.nmiReq(1'b1),
 	.irq(1'b1),
 	.sysClock(sysClock),
+	.clkEn(1'b1),
 	.extA(extA)
 );
 

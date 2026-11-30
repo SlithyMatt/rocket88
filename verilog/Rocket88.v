@@ -3,17 +3,30 @@
 // Description: Top-Level of Core
 // See https://github.com/SlithyMatt/rocket88 for current code and documentation
 //
-// Each rising edge of sysClock is one microcode step (one row of the
-// Microcode sheet in Rocket88.ods), so sysClock runs at twice the rate of a
-// full n/p cycle. resetReq, nmiReq and irq are active low.
+// Each rising edge of sysClock with clkEn high is one microcode step (one row
+// of the Microcode sheet in Rocket88.ods), so the enabled step rate is twice
+// the rate of a full n/p cycle. resetReq, nmiReq and irq are active low.
+//
+// Clock enable: the core does nothing on a sysClock edge with clkEn low, and
+// extA, readMem and writeMem hold. irq and resetReq are sampled, and an nmiReq
+// edge is detected, only on enabled edges. A system can run the core from a fast
+// clock at a lower step rate, or stretch a step until memory is ready (a wait
+// state), by holding clkEn low. Tie clkEn high to run one step per clock.
+//
+// Data bus: dIn is read on the step's closing edge while readMem is high.
+// dOut carries the data to write while writeMem is high, and is undefined
+// otherwise. To connect a single bidirectional bus, drive it with dOut
+// while writeMem is high and feed it back into dIn.
 module Rocket88 (
-	inout 	[7:0] extD, 	// external data bus
+	input		[7:0] dIn,		// external data in
+	output	[7:0] dOut,		// external data out
 	output	readMem,			// read memory request
 	output 	writeMem,		// write memory request
 	input		resetReq,		// reset request (active low)
 	input		nmiReq,			// non-maskable interrupt (NMI) request (active low)
 	input		irq,				// maskable interrupt request (IRQ) (active low)
 	input		sysClock,		// system clock
+	input		clkEn,			// clock enable (high: this sysClock edge ends a step)
 	output	[15:0] extA 	// external address bus
 );
 
@@ -61,8 +74,10 @@ wire [1:0] regExchange;		// exchange BC with DD or EE
 
 r88_mc memory_controller (
 	.sysClock(sysClock),
+	.clkEn(clkEn),
 	.extA(extA),
-	.extD(extD),
+	.dIn(dIn),
+	.dOut(dOut),
 	.readMem(readMem),
 	.writeMem(writeMem),
 	.intD(intD),
@@ -77,6 +92,7 @@ r88_mc memory_controller (
 
 r88_regblock registers (
 	.sysClock(sysClock),
+	.clkEn(clkEn),
 	.intD(intD),
 	.highOut(highOut),
 	.regSel(regSel),
@@ -105,6 +121,7 @@ r88_regblock registers (
 
 r88_alu alu (
 	.sysClock(sysClock),
+	.clkEn(clkEn),
 	.intD(intD),
 	.highOut(highOut),
 	.regRight(regRight),
@@ -126,6 +143,7 @@ r88_alu alu (
 
 r88_decoder decoder (
 	.sysClock(sysClock),
+	.clkEn(clkEn),
 	.readMem(readMem),
 	.writeMem(writeMem),
 	.intD(intD),

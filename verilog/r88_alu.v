@@ -21,6 +21,7 @@
 
 module r88_alu(
  	input sysClock,
+	input clkEn,					// clock enable: a step ends only on a sysClock edge with clkEn high
 	inout [7:0] intD,
 	output [7:0] highOut,
 	input [7:0] regRight,
@@ -144,10 +145,12 @@ reg [7:0] r_high = 8'h00;
 reg r_carry = 1'b0;
 
 always @(posedge sysClock) begin
-	if (!loadResult) begin
-		r_low <= w_result;
-		r_high <= c_high;
-		r_carry <= c_carry;
+	if (clkEn) begin
+		if (!loadResult) begin
+			r_low <= w_result;
+			r_high <= c_high;
+			r_carry <= c_carry;
+		end
 	end
 end
 

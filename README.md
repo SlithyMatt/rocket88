@@ -302,6 +302,10 @@ If you're reading this, you're there already! All the documentation is in markdo
 ### Verilog Core
 The code for implementing ROCKET88 on an FPGA is being written in the Verilog hardware description language (HDL). In the [verilog](../../tree/main/verilog) directory, you'll find the Verilog code, starting with [Rocket88.v](verilog/Rocket88.v), which is the top-level module for the core. The core doesn't depend on any board or toolchain, so you can import its .v files into a project for any board.
 
+The FPGA core differs from the conceptual pinout in two ways. These make it easier to embed in a larger system, such as a MiSTer core:
+* **Split data bus:** `dIn` and `dOut` replace the bidirectional data bus. The core samples `dIn` at the end of a step while `readMem` is high. `dOut` holds the byte to write while `writeMem` is high. To drive a real bidirectional bus, put `dOut` on it while `writeMem` is high and feed the bus back into `dIn`.
+* **Clock enable:** a `sysClock` edge ends a microcode step only when `clkEn` is high. On other edges nothing changes, and `extA`, `readMem` and `writeMem` hold. This lets the core run from a fast system clock at a lower step rate, or stretch a step until slow memory is ready (a wait state). Tie `clkEn` high to run one step per clock.
+
 #### Rocket88 Computer
 The [verilog/system](verilog/system) directory has a complete computer built around the core, with:
 * 64 KB of RAM, plus 8 MB of banked SDRAM;
@@ -319,6 +323,7 @@ The [verilog/sim](verilog/sim) directory has an [Icarus Verilog](https://steveic
 ```
 iverilog -g2005 -o sim/tb.vvp sim/tb_Rocket88.v Rocket88.v r88_*.v && vvp sim/tb.vvp
 ```
+Add `+fastclk` to `vvp` to run the same checks with the CPU clocked four times as fast and `clkEn` high on only one edge in four. Every check must still pass, so this confirms that no state changes while the core is disabled.
 
 #### Microcode Sheet
 The Microcode sheet of the [spreadsheet](Rocket88.ods) is generated from the decoder, so it always matches the Verilog. After changing [r88_decoder.v](verilog/r88_decoder.v), regenerate it (LibreOffice required, with the spreadsheet closed):

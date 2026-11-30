@@ -7,11 +7,31 @@
 // Run from the verilog directory:
 //   iverilog -g2005 -o sim/tb.vvp sim/tb_Rocket88.v Rocket88.v r88_*.v && vvp sim/tb.vvp
 // Add +trace to print every instruction fetch.
+// Add +fastclk to run the CPU from a clock 4 times as fast, with clkEn high on
+// only one edge in four. The results must be the same, which checks that no
+// state changes on an edge with clkEn low.
 
 module tb_Rocket88;
 
+// sysClock paces the testbench: one CPU step per period. In +fastclk mode the
+// CPU runs from fastClk instead, enabled on the edge 20 after sysClock rises
+// (sysClock falls 40 after it rises, when the testbench drives the inputs).
+reg fast = 1'b0;
+initial fast = $test$plusargs("fastclk");
+
 reg sysClock = 0;
-always #10 sysClock = ~sysClock;
+always begin
+	#10 sysClock = ~sysClock;
+	if (fast) #30;
+end
+
+reg fastClk = 0;
+always #10 fastClk = ~fastClk;
+reg [1:0] fastCount = 2'd0;
+always @(negedge fastClk) fastCount <= fastCount + 2'd1;
+
+wire cpuClock = fast ? fastClk : sysClock;
+wire clkEn = fast ? (fastCount == 2'd1) : 1'b1;
 
 wire [7:0] extD;
 wire [15:0] extA;
@@ -24,17 +44,20 @@ reg irq = 1'b1;
 reg [7:0] mem [0:65535];
 
 // Memory model: asynchronous read, write latched at end of step
-assign extD = readMem ? mem[extA] : 8'bz;
-always @(posedge sysClock) if (writeMem) mem[extA] <= extD;
+wire [7:0] cpuDOut;
+assign extD = readMem ? mem[extA] : (writeMem ? cpuDOut : 8'bz);
+always @(posedge cpuClock) if (clkEn && writeMem) mem[extA] <= extD;
 
 Rocket88 cpu (
-	.extD(extD),
+	.dIn(extD),
+	.dOut(cpuDOut),
 	.readMem(readMem),
 	.writeMem(writeMem),
 	.resetReq(resetReq),
 	.nmiReq(nmiReq),
 	.irq(irq),
-	.sysClock(sysClock),
+	.sysClock(cpuClock),
+	.clkEn(clkEn),
 	.extA(extA)
 );
 

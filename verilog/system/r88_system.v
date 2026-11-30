@@ -76,24 +76,24 @@ end
 // ---------------------------------------------------------------------------
 // CPU
 // ---------------------------------------------------------------------------
-wire [7:0] cpu_d;
+wire [7:0] cpu_d;					// data the CPU is writing
 wire [15:0] cpu_a;
 wire cpu_read, cpu_write;
 reg [7:0] rdata = 8'h00;
 reg cpu_reset_n = 1'b0;
 reg cpu_irq_n = 1'b1;
 
-// The core drives the data bus while writing; otherwise it reads rdata
-assign cpu_d = cpu_write ? 8'bz : rdata;
-
+// The CPU's clock is cpu_clk_r, so clkEn is tied high: every edge is a step
 Rocket88 cpu (
-	.extD(cpu_d),
+	.dIn(rdata),
+	.dOut(cpu_d),
 	.readMem(cpu_read),
 	.writeMem(cpu_write),
 	.resetReq(cpu_reset_n),
 	.nmiReq(1'b1),
 	.irq(cpu_irq_n),
 	.sysClock(cpu_clk_r),
+	.clkEn(1'b1),
 	.extA(cpu_a)
 );
 

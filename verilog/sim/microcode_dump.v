@@ -29,6 +29,7 @@ wire [1:0] regExchange;
 
 r88_decoder dec (
 	.sysClock(1'b0),
+	.clkEn(1'b1),
 	.readMem(readMem),
 	.writeMem(writeMem),
 	.intD(intD),

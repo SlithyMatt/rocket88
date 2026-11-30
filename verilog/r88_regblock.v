@@ -9,6 +9,7 @@
 
 module r88_regblock (
 	input 	sysClock,
+	input 	clkEn,			// clock enable: a step ends only on a sysClock edge with clkEn high
 	inout 	[7:0] intD,
 	input		[7:0] highOut,
 	input 	[3:0] regSel,
@@ -139,56 +140,58 @@ end
 
 // Register writes, latched at end of step
 always @(posedge sysClock) begin
-	if (regWrite) begin
-		case (regSel)
-			REG_A:   r_A <= intD;
-			REG_B:   r_B <= intD;
-			REG_C:   r_C <= intD;
-			REG_DDL: r_DD[7:0] <= intD;
-			REG_DDH: r_DD[15:8] <= intD;
-			REG_EEL: r_EE[7:0] <= intD;
-			REG_EEH: r_EE[15:8] <= intD;
-			REG_PCL: r_PC[7:0] <= intD;
-			REG_PCH: r_PC[15:8] <= intD;
-			REG_SPL: r_SP[7:0] <= intD;
-			REG_SPH: r_SP[15:8] <= intD;
-			default: ; // P lives in the decoder
-		endcase
-		// 16-bit write: low byte from intD (above), high byte from ALU highOut
-		if (regLeft16) begin
+	if (clkEn) begin
+		if (regWrite) begin
 			case (regSel)
-				REG_C:   r_B <= highOut;
-				REG_DDL: r_DD[15:8] <= highOut;
-				REG_EEL: r_EE[15:8] <= highOut;
-				REG_PCL: r_PC[15:8] <= highOut;
-				REG_SPL: r_SP[15:8] <= highOut;
+				REG_A:   r_A <= intD;
+				REG_B:   r_B <= intD;
+				REG_C:   r_C <= intD;
+				REG_DDL: r_DD[7:0] <= intD;
+				REG_DDH: r_DD[15:8] <= intD;
+				REG_EEL: r_EE[7:0] <= intD;
+				REG_EEH: r_EE[15:8] <= intD;
+				REG_PCL: r_PC[7:0] <= intD;
+				REG_PCH: r_PC[15:8] <= intD;
+				REG_SPL: r_SP[7:0] <= intD;
+				REG_SPH: r_SP[15:8] <= intD;
+				default: ; // P lives in the decoder
+			endcase
+			// 16-bit write: low byte from intD (above), high byte from ALU highOut
+			if (regLeft16) begin
+				case (regSel)
+					REG_C:   r_B <= highOut;
+					REG_DDL: r_DD[15:8] <= highOut;
+					REG_EEL: r_EE[15:8] <= highOut;
+					REG_PCL: r_PC[15:8] <= highOut;
+					REG_SPL: r_SP[15:8] <= highOut;
+					default: ; // do nothing
+				endcase
+			end
+		end
+
+		// PC and SP counters, unless that register is being written this step
+		if (!(regWrite && ((regSel == REG_PCL) || (regSel == REG_PCH)))) begin
+			if (pcLoadMC) r_PC <= mcAddr;
+			else if (incPC) r_PC <= r_PC + 16'd1;
+		end
+		if (!(regWrite && ((regSel == REG_SPL) || (regSel == REG_SPH)))) begin
+			if (incSP) r_SP <= r_SP + 16'd1;
+			else if (decSP) r_SP <= r_SP - 16'd1;
+		end
+
+		if (!regWrite) begin
+			case (regExchange)
+				2'd1: begin
+					r_DD <= {r_B, r_C};
+					{r_B, r_C} <= r_DD;
+				end
+				2'd2: begin
+					r_EE <= {r_B, r_C};
+					{r_B, r_C} <= r_EE;
+				end
 				default: ; // do nothing
 			endcase
 		end
-	end
-
-	// PC and SP counters, unless that register is being written this step
-	if (!(regWrite && ((regSel == REG_PCL) || (regSel == REG_PCH)))) begin
-		if (pcLoadMC) r_PC <= mcAddr;
-		else if (incPC) r_PC <= r_PC + 16'd1;
-	end
-	if (!(regWrite && ((regSel == REG_SPL) || (regSel == REG_SPH)))) begin
-		if (incSP) r_SP <= r_SP + 16'd1;
-		else if (decSP) r_SP <= r_SP - 16'd1;
-	end
-
-	if (!regWrite) begin
-		case (regExchange)
-			2'd1: begin
-				r_DD <= {r_B, r_C};
-				{r_B, r_C} <= r_DD;
-			end
-			2'd2: begin
-				r_EE <= {r_B, r_C};
-				{r_B, r_C} <= r_EE;
-			end
-			default: ; // do nothing
-		endcase
 	end
 end
 

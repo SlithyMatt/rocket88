@@ -5,8 +5,10 @@
 
 module r88_mc (
 	input sysClock,
+	input clkEn,					// clock enable: a step ends only on a sysClock edge with clkEn high
 	output [15:0] extA,
-	inout [7:0] extD,
+	input [7:0] dIn,				// external data in, sampled while readMem is high
+	output [7:0] dOut,			// external data out, valid while writeMem is high
 	input readMem,
 	input writeMem,
 	inout [7:0] intD,
@@ -19,9 +21,9 @@ module r88_mc (
 	output [15:0] mcAddr			// internal address register value (for loading PC)
 );
 
-// Data bus tri-state buffers
-assign extD = writeMem ? intD : 8'bz;
-assign intD = readMem ? extD : 8'bz;
+// External data: reads drive the internal bus, writes take it from the internal bus
+assign dOut = intD;
+assign intD = readMem ? dIn : 8'bz;
 
 // External address bus register
 reg [15:0] r_extA = 16'h0000;
@@ -30,11 +32,13 @@ assign mcAddr = r_extA;
 
 // Latch address at the end of the step
 always @(posedge sysClock) begin
-	if (mc_write_full) r_extA <= regAddr;
-	else if (mc_inc) r_extA <= r_extA + 16'd1;
-	else begin
-		if (mc_write_low) r_extA[7:0] <= intD;
-		if (mc_write_high) r_extA[15:8] <= intD;
+	if (clkEn) begin
+		if (mc_write_full) r_extA <= regAddr;
+		else if (mc_inc) r_extA <= r_extA + 16'd1;
+		else begin
+			if (mc_write_low) r_extA[7:0] <= intD;
+			if (mc_write_high) r_extA[15:8] <= intD;
+		end
 	end
 end
 
