@@ -320,6 +320,8 @@ def test_include_and_conditionals():
                ".ifused keeps what a used routine uses")
     expect_mem(".ifused data\ndata: .byte 1\n.endif\n.ifused code\ncode: lda data\n.endif\n", {},
                ".ifused with nothing used assembles nothing")
+    expect_mem("jsr helper\nhelper: .byte 9\n.ifused helper\nhelper: .byte 1\n.endif\n",
+               {0: 0x4D, 1: 3, 2: 0, 3: 9}, "a program's own label replaces a library's .ifused block")
 
     # An immediate whose value goes to 0 when the instruction shrinks keeps the long form
     res, mem = assemble("lda #1 - (target >> 8)\n.fill 254\ntarget: nop\n")

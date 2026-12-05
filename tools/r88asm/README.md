@@ -135,7 +135,7 @@ print_hex:
     rts
 .endif
 ```
-The block is assembled if anything outside it refers to `print_hex` (references inside it, such as a loop back to its start, don't count). Whatever only a dropped block refers to is dropped too: the assembler first counts references with every block included, then drops blocks that nothing refers to, and repeats until nothing changes. A block with more than one entry point lists them all, as in `.ifused print_str, print_line`. Macros are defined whether or not they are in a true block, but a macro body can contain conditional blocks.
+The block is assembled if anything outside it refers to `print_hex` (references inside it, such as a loop back to its start, don't count), unless the program defines `print_hex` itself, outside the block: a program's own label replaces the library's, so a program can't clash with a library routine it doesn't use, and can replace one it wants to work differently. Whatever only a dropped block refers to is dropped too: the assembler first counts references with every block included, then drops blocks that nothing refers to, and repeats until nothing changes. A block with more than one entry point lists them all, as in `.ifused print_str, print_line`. Macros are defined whether or not they are in a true block, but a macro body can contain conditional blocks.
 
 ### Macros
 A macro is a named block of code with any number of parameters. Each time it's used, it's replaced by its body, with each parameter replaced by the matching argument.

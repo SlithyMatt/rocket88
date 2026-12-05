@@ -319,6 +319,8 @@ struct symbol {
     int is_const;       /* defined with = rather than as a label */
     int refs;           /* references this pass, from outside .ifused blocks for it */
     int prev_refs;      /* references in the last pass */
+    int outside_pass;   /* last pass in which it was defined outside an .ifused
+                           block for it (a program's own definition) */
 };
 
 static struct symbol *symbols;
@@ -489,6 +491,13 @@ static void note_ref(const char *name)
 static void define_symbol(const char *name, long value, int known, int is_const)
 {
     struct symbol *s = get_symbol(name);
+    int i, j, guarded = 0;
+    for (i = 0; i < num_conds; i++)
+        for (j = 0; j < conds[i].num_guards; j++)
+            if (strcmp(conds[i].guards[j], name) == 0)
+                guarded = 1;
+    if (!guarded)
+        s->outside_pass = pass;
     if (s->pass == pass) {
         /* defined again in the same pass: only an identical constant is allowed */
         if (!(is_const && s->is_const && known && s->known && s->value == value))
@@ -1241,7 +1250,9 @@ static int conditional(const char *p, struct line *ln)
                 }
                 strcpy(c->guards[c->num_guards++], sym);
                 s = find_symbol(sym);
-                if (!refs_known || (s && s->prev_refs > 0))
+                /* referenced, and not defined by the program itself, outside
+                   the block (a program's own label replaces a library's) */
+                if (!refs_known || (s && s->prev_refs > 0 && s->outside_pass < pass - 1))
                     result = 1;
             }
         } else {
