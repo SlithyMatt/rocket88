@@ -287,6 +287,8 @@ struct line {
     int use_number;
     int cond;               /* conditional directive: last decision + 1 (0: none yet) */
     int inactive;           /* in a false conditional block (final pass) */
+    int wide;               /* #value was not zero in a pass: keep the immediate
+                               form, so addresses can't swing between sizes */
 };
 
 static struct line *raw_lines;  /* lines as read from the source files */
@@ -1101,7 +1103,9 @@ static void instruction(const char *p)
     switch (form) {
     case F_IMM:
         v = eval(operand + 1);
-        if (op->zero_op >= 0 && v.known && v.v == 0) {
+        if (v.known && v.v != 0)
+            cur->wide = 1;
+        if (op->zero_op >= 0 && v.known && v.v == 0 && !cur->wide) {
             emit(op->zero_op);      /* "#0" uses the Zero mode opcode */
         } else {
             emit(op->op);
@@ -2005,7 +2009,8 @@ static void write_listing(FILE *f)
     }
     fprintf(f, "\nSymbols:\n");
     for (i = 0; i < num_symbols; i++)
-        if (symbols[i].pass)        /* (not names that were only referenced) */
+        if (symbols[i].pass == pass)    /* defined in the final pass: not names that
+                                           were only referenced, or dropped */
             fprintf(f, "  %-24s $%04lX%s\n", symbols[i].name, symbols[i].value & 0xFFFF,
                 symbols[i].is_const ? "  (constant)" : "");
 }

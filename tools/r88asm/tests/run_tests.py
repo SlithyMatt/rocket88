@@ -321,6 +321,11 @@ def test_include_and_conditionals():
     expect_mem(".ifused data\ndata: .byte 1\n.endif\n.ifused code\ncode: lda data\n.endif\n", {},
                ".ifused with nothing used assembles nothing")
 
+    # An immediate whose value goes to 0 when the instruction shrinks keeps the long form
+    res, mem = assemble("lda #1 - (target >> 8)\n.fill 254\ntarget: nop\n")
+    check(res.returncode == 0 and mem.get(0) == 0x14 and mem.get(1) == 0 and mem.get(256) == 0,
+          "an immediate that would swing between sizes settles: %s" % res.stderr.strip())
+
     # .res reserves without output
     expect_mem(".org $10\nvar1: .res 2\nvar2: .ds 1\n.byte 7\n.word var1, var2\n",
                {0x13: 7, 0x14: 0x10, 0x15: 0, 0x16: 0x12, 0x17: 0}, ".res reserves addresses without output")
