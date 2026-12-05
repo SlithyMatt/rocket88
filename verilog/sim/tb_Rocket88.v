@@ -551,10 +551,18 @@ initial begin
 	word(16'hFFFE, 16'h0F00);
 	run_to(16'h0F02); check8("RST", A, 8'hAB);
 	word(16'hFFFE, 16'h0F10);
+	mem[16'h3F01] = 8'h00;
 	resetReq = 1'b0;
 	repeat (3) @(negedge sysClock);
+	// An NMI while RESET is held is discarded, not taken after it
+	nmiReq = 1'b0;
+	repeat (2) @(negedge sysClock);
+	nmiReq = 1'b1;
+	repeat (2) @(negedge sysClock);
 	resetReq = 1'b1;
 	run_to(16'h0F12); check8("RESET pin", C, 8'hCD);
+	repeat (40) @(negedge sysClock);
+	check8("NMI during RESET discarded", mem[16'h3F01], 8'h00);
 
 	if (errors == 0) $display("PASS: all %0d checks passed", checks);
 	else $display("%0d of %0d checks FAILED", errors, checks);

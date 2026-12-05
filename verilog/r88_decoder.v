@@ -941,8 +941,10 @@ always @(posedge sysClock) begin
 		end
 
 		if (!resetReq) begin
-			// RESET: abort and run the RST microcode (repeats while held low)
+			// RESET: abort and run the RST microcode (repeats while held low).
+			// An NMI seen before or during it is discarded.
 			r_init <= 1'b0;
+			r_nmiPending <= 1'b0;
 			r_opcode <= OP_RST;
 			r_step <= S2N;
 			r_hwInt <= 1'b1;
