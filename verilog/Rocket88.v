@@ -30,7 +30,18 @@ module Rocket88 (
 	output	[15:0] extA 	// external address bus
 );
 
-wire [7:0] intD;				// internal data bus
+// Internal data bus. One unit puts a value on it in each step: the memory
+// controller (dIn, with readMem), the register block (regRead), the decoder (a
+// constant) or the ALU (aluResult). It is a multiplexer rather than a tristate
+// bus, and the ALU's right operand comes from the other units only, so the
+// ALU's result never feeds back into its own input. (The microcode never has
+// the ALU read intD in a step in which it drives it.)
+wire [7:0] intD;
+wire [7:0] busIn;				// intD without the ALU
+wire [7:0] regOut;			// register block's value for intD
+wire decIntDOut;				// decoder puts a constant on intD
+wire [7:0] decIntD;			// the constant
+wire [7:0] aluOut;			// ALU result
 wire [7:0] highOut;			// ALU output high byte
 wire mc_use_regAddr;			// route regAddr to address bus
 wire mc_write_low;			// write low byte of address to memory controller
@@ -72,6 +83,11 @@ wire incSP;						// increment the Stack Pointer
 wire decSP;						// decrement the Stack Pointer
 wire [1:0] regExchange;		// exchange BC with DD or EE
 
+assign busIn = readMem ? dIn :
+               regRead ? regOut :
+               decIntDOut ? decIntD : 8'h00;
+assign intD = aluResult ? aluOut : busIn;
+
 r88_mc memory_controller (
 	.sysClock(sysClock),
 	.clkEn(clkEn),
@@ -94,6 +110,7 @@ r88_regblock registers (
 	.sysClock(sysClock),
 	.clkEn(clkEn),
 	.intD(intD),
+	.regOut(regOut),
 	.highOut(highOut),
 	.regSel(regSel),
 	.regRightSel(regRightSel),
@@ -122,7 +139,8 @@ r88_regblock registers (
 r88_alu alu (
 	.sysClock(sysClock),
 	.clkEn(clkEn),
-	.intD(intD),
+	.busIn(busIn),
+	.aluOut(aluOut),
 	.highOut(highOut),
 	.regRight(regRight),
 	.regLeft(regLeft),
@@ -147,6 +165,8 @@ r88_decoder decoder (
 	.readMem(readMem),
 	.writeMem(writeMem),
 	.intD(intD),
+	.intDOut(decIntDOut),
+	.intDData(decIntD),
 	.resetReq(resetReq),
 	.nmiReq(nmiReq),
 	.irq(irq),

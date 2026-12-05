@@ -33,6 +33,8 @@ r88_decoder dec (
 	.readMem(readMem),
 	.writeMem(writeMem),
 	.intD(intD),
+	.intDOut(),
+	.intDData(),
 	.resetReq(1'b1),
 	.nmiReq(1'b1),
 	.irq(1'b1),

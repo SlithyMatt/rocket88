@@ -43,7 +43,9 @@ module r88_decoder (
 	input 		clkEn,			// clock enable: a step ends only on a sysClock edge with clkEn high
 	output reg	readMem,
 	output reg	writeMem,
-	inout 		[7:0] intD,
+	input 		[7:0] intD,
+	output		intDOut,			// put intDData on intD
+	output		[7:0] intDData,	// a constant from the microcode
 	input 		resetReq,
 	input 		nmiReq,
 	input			irq,
@@ -190,10 +192,11 @@ assign irqEn = r_irqEn;
 
 assign decMode = r_decMode;
 
-// Constant driven onto intD by the decoder (the "intD" column of the sheet)
+// Constant put on intD by the decoder (the "intD" column of the sheet)
 reg r_intDOut;
 reg [7:0] r_intD;
-assign intD = r_intDOut ? r_intD : 8'bz;
+assign intDOut = r_intDOut;
+assign intDData = r_intD;
 
 // Microcode-only controls
 reg szOutEn;					// latch S/Z from 8-bit ALU result at end of step

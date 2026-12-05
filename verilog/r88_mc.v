@@ -11,7 +11,7 @@ module r88_mc (
 	output [7:0] dOut,			// external data out, valid while writeMem is high
 	input readMem,
 	input writeMem,
-	inout [7:0] intD,
+	input [7:0] intD,				// the internal data bus (dIn while readMem is high)
 	input mc_use_regAddr,		// drive extA from regAddr instead of internal address register
 	input mc_write_low,			// load address low byte from intD
 	input mc_write_high,			// load address high byte from intD
@@ -21,9 +21,9 @@ module r88_mc (
 	output [15:0] mcAddr			// internal address register value (for loading PC)
 );
 
-// External data: reads drive the internal bus, writes take it from the internal bus
+// External data: the top level puts dIn on the internal bus for reads; writes
+// take it from the internal bus
 assign dOut = intD;
-assign intD = readMem ? dIn : 8'bz;
 
 // External address bus register
 reg [15:0] r_extA = 16'h0000;

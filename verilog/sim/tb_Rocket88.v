@@ -87,13 +87,13 @@ integer checks = 0;
 integer i;
 integer b;
 
-// Bus contention monitor: an X (not Z) bit on intD means two drivers disagree
+// Bus contention monitor: at most one unit may put a value on intD in a step,
+// and the ALU must not read intD (rightSel) in a step in which it drives it
 always @(negedge sysClock) begin
-	for (b = 0; b < 8; b = b + 1) begin
-		if (cpu.intD[b] === 1'bx) begin
-			$display("FAIL intD contention at t=%0t, step=%0d opcode=$%02h", $time, cpu.decoder.r_step, cpu.decoder.r_opcode);
-			errors = errors + 1;
-		end
+	b = cpu.readMem + cpu.regRead + cpu.decIntDOut + cpu.aluResult;
+	if (b > 1 || (cpu.aluResult && cpu.rightSel)) begin
+		$display("FAIL intD contention at t=%0t, step=%0d opcode=$%02h", $time, cpu.decoder.r_step, cpu.decoder.r_opcode);
+		errors = errors + 1;
 	end
 end
 

@@ -4,7 +4,7 @@
 // See https://github.com/SlithyMatt/rocket88 for current code and documentation
 //
 // Timing: the result is combinational from the current inputs, so it can be
-// driven onto intD (aluResult) in the same microcode step it is computed.
+// put on intD (aluResult) in the same microcode step it is computed.
 // At the end of every step without loadResult, the result is also latched.
 // With loadResult set, the latched result is output instead of computing,
 // so a result can be computed in one step and written back in a later one
@@ -22,7 +22,8 @@
 module r88_alu(
  	input sysClock,
 	input clkEn,					// clock enable: a step ends only on a sysClock edge with clkEn high
-	inout [7:0] intD,
+	input [7:0] busIn,			// intD as driven by the other units (the right operand with rightSel)
+	output [7:0] aluOut,			// the result, put on intD by the top level with aluResult
 	output [7:0] highOut,
 	input [7:0] regRight,
 	input [15:0] regLeft,
@@ -50,7 +51,7 @@ localparam ALU_OR   = 3'd5;
 localparam ALU_AND  = 3'd6;
 localparam ALU_XOR  = 3'd7;
 
-wire [7:0] w_right = rightSel ? intD : regRight;
+wire [7:0] w_right = rightSel ? busIn : regRight;
 wire [15:0] w_right16 = {{8{w_right[7]}}, w_right};
 wire w_cin = carryInEn & carryIn;
 
@@ -156,7 +157,7 @@ end
 
 wire [7:0] w_out = loadResult ? r_low : w_result;
 
-assign intD = aluResult ? w_out : 8'bz;
+assign aluOut = w_out;
 assign highOut = loadResult ? r_high : c_high;
 assign carryOut = loadResult ? r_carry : c_carry;
 assign signOut = w_out[7];

@@ -3,14 +3,15 @@
 // Description: Register Block
 // See https://github.com/SlithyMatt/rocket88 for current code and documentation
 //
-// Timing: register outputs (regRight, regLeft, regAddr, intD) are combinational
+// Timing: register outputs (regRight, regLeft, regAddr, regOut) are combinational
 // from the current select lines, so they are valid within the same microcode
 // step. Register writes are latched at the end of the step (posedge sysClock).
 
 module r88_regblock (
 	input 	sysClock,
 	input 	clkEn,			// clock enable: a step ends only on a sysClock edge with clkEn high
-	inout 	[7:0] intD,
+	input 	[7:0] intD,
+	output	[7:0] regOut,		// the register selected by regSel, put on intD by the top level with regRead
 	input		[7:0] highOut,
 	input 	[3:0] regSel,
 	input    [1:0] regRightSel,
@@ -75,9 +76,9 @@ reg [15:0] r_SP = 16'hFFF9;
 // (I is Interrupt *Disable*, so it is the inverse of irqEn)
 wire [7:0] w_P = {signFlag, zeroFlag, carryIn, ~irqEn, decMode, breakFlag, 2'b00};
 
-// Register read onto internal data bus
+// Register read onto the internal data bus (with regRead)
 reg [7:0] r_intD;
-assign intD = regRead ? r_intD : 8'bz;
+assign regOut = r_intD;
 
 always @(*) begin
 	case (regSel)
