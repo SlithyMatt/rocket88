@@ -321,6 +321,10 @@ def test_include_and_conditionals():
     expect_mem(".ifused data\ndata: .byte 1\n.endif\n.ifused code\ncode: lda data\n.endif\n", {},
                ".ifused with nothing used assembles nothing")
 
+    # .res reserves without output
+    expect_mem(".org $10\nvar1: .res 2\nvar2: .ds 1\n.byte 7\n.word var1, var2\n",
+               {0x13: 7, 0x14: 0x10, 0x15: 0, 0x16: 0x12, 0x17: 0}, ".res reserves addresses without output")
+
     # .error
     res, _ = assemble(".if 1\n.error \"bad setting\"\n.endif\n.if 0\n.error \"not this\"\n.endif\n")
     check(res.returncode != 0 and "t.asm:2: error: bad setting" in res.stderr and "not this" not in res.stderr,

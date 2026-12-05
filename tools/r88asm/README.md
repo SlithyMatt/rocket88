@@ -100,6 +100,7 @@ Labels and constants can be used before they are defined; the assembler makes as
 | `.byte value, ...`         | Bytes; a value can also be a `"string"` (also `.db`)        |
 | `.word value, ...`         | 16-bit values, low byte first (also `.addr`, `.dw`)         |
 | `.fill count [, value]`    | `count` copies of a byte (default 0)                       |
+| `.res count`               | Reserve `count` bytes: move the address on without writing anything (also `.ds`). For variables: `score: .res 2` |
 | `.include "file"`          | Read another source file here (see below)                  |
 | `.if`, `.ifdef`, `.ifndef`, `.ifused`, `.else`, `.endif` | Conditional assembly (see below) |
 | `.error "message"`         | Stop with an error, reported at this line                  |

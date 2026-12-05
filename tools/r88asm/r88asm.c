@@ -13,6 +13,7 @@
  *   .byte expr|"string", ...   emit bytes          (also .db)
  *   .word expr, ...            emit 16-bit values  (also .addr, .dw), little endian
  *   .fill count [, value]      emit count copies of a byte
+ *   .res count                 reserve count bytes: move on without output (also .ds)
  *   .macro NAME [param, ...]   define a macro, ended by .endmacro (or .endm);
  *                              use it as NAME [argument, ...]
  *   .include "file"            read another source file here (once per file)
@@ -999,6 +1000,17 @@ static void directive(const char *p)
         }
         for (i = 0; i < count.v; i++)
             emit_byte(value);
+    } else if (ieq(name, "res") || ieq(name, "ds")) {
+        struct value count = eval(args);
+        if (!count.known) {
+            error(".%s count must be known before it is used", name);
+            return;
+        }
+        if (count.v < 0 || pc + count.v > 0x10000) {
+            error(".%s count %ld is out of range", name, count.v);
+            return;
+        }
+        pc += count.v;
     } else if (ieq(name, "error")) {
         /* a message in quotes, or the rest of the line */
         size_t len = strlen(args);
