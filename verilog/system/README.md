@@ -20,7 +20,7 @@ The first board is the Cyclone IV EP4CE6 development board ([board documentation
    ```
    python3 tools/build_system_roms.py
    ```
-2. Open `verilog/Rocket88.qpf` in Quartus Prime Lite (21.1 or later) and compile.
+2. Open `verilog/Rocket88.qpf` in Quartus Prime Lite (17.0 or later) and compile.
 3. Program the board with `output_files/Rocket88.sof` over JTAG.
 
 ## Smoke Test
