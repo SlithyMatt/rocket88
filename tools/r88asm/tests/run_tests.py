@@ -7,7 +7,7 @@
    together and run on the Verilog core (Icarus Verilog), checking the RAM
    vectors they set up.
 3. Feature tests: expressions, directives, zero-mode selection, output formats,
-   and macros.
+   macros, .include and conditional assembly.
 4. Error tests: each bad input must fail with the expected message and line.
 5. examples/showcase.asm is assembled and run on the Verilog core, and every
    result it stores is checked against values computed here.
@@ -253,6 +253,80 @@ def test_macros():
           "listing shows macro expansions")
 
 
+def expect_mem(text, expected, what, *extra):
+    """The whole image must be exactly expected ({address: byte})."""
+    res, mem = assemble(text, *extra)
+    if res.returncode != 0:
+        check(False, "%s: failed: %s" % (what, res.stderr.strip()))
+        return
+    check(mem == expected, "%s: expected %s, got %s" % (what, expected, mem))
+
+
+def test_include_and_conditionals():
+    # .include: beside the including file, then in -I directories; each file once
+    inc = os.path.join(work, "inc")
+    lib = os.path.join(work, "lib")
+    os.makedirs(os.path.join(inc, "sub"), exist_ok=True)
+    os.makedirs(lib, exist_ok=True)
+    with open(os.path.join(inc, "a.asm"), "w") as f:
+        f.write(".include \"sub/b.asm\"\n.byte 1\n")
+    with open(os.path.join(inc, "sub", "b.asm"), "w") as f:
+        f.write(".include \"../a.asm\"\n.include \"c.asm\"\n.byte 2\n")   # a.asm again: skipped
+    with open(os.path.join(inc, "sub", "c.asm"), "w") as f:
+        f.write(".byte 3\n")
+    with open(os.path.join(lib, "l.asm"), "w") as f:
+        f.write("LIBVAL = 9\n")
+    main_path = os.path.join(inc, "main.asm")
+    with open(main_path, "w") as f:
+        f.write(".include \"a.asm\"\n.include \"./sub/../a.asm\"\n.include \"l.asm\"\n.byte LIBVAL\n")
+    out = os.path.join(work, "inc.mem")
+    res = r88asm("-f", "mem", "-o", out, "-I", lib, main_path)
+    check(res.returncode == 0 and read_mem(out) == {0: 3, 1: 2, 2: 1, 3: 9},
+          ".include: nested, relative, -I and once per file: %s" % (res.stderr.strip() or read_mem(out)))
+    res = r88asm("-f", "mem", "-o", out, "-I" + lib, main_path)
+    check(res.returncode == 0, "-Idir without a space")
+    lst = os.path.join(work, "inc.lst")
+    res = r88asm("-f", "mem", "-o", out, "-I", lib, "-l", lst, main_path)
+    with open(lst) as f:
+        listing = f.read()
+    check('.include "a.asm"' in listing and ".byte 3" in listing, "listing shows includes and their lines")
+
+    # .if / .else / .endif, nested
+    expect_mem("X = 2\n.if X > 1\n.byte 1\n.if X > 5\n.byte 9\n.else\n.byte 2\n.endif\n.else\n.byte 9\n.endif\n",
+               {0: 1, 1: 2}, ".if, .else, nested")
+    expect_mem(".if 0\nnotdefined:\n.byte 9\n.endif\n.word notdefined\nnotdefined:\n", {0: 2, 1: 0},
+               "a label in a false block isn't defined")
+    expect_mem(".if later\n.byte 1\n.endif\nlater = 1\n", {0: 1}, ".if with a value defined later")
+    expect_bytes(".byte 3 == 3, 3 != 3, 2 < 3, 3 < 2, 2 <= 2, 3 >= 4, 4 > 3, 1 << 2 > 3, 8 >> 1 < 5\n"
+                 ".byte 1 && 2, 1 && 0, 0 || 3, 0 || 0, !0, !5, 1 | 2 == 3, 6 & 3 && 1\n", 0,
+                 [1, 0, 1, 0, 1, 0, 1, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1], "comparison and logical operators")
+    expect_mem(".if 0\n.if undefined_in_false_block\n.endif\n.bogus\n.endif\n.byte 5\n", {0: 5},
+               "nothing in a false block is assembled, even nested .if")
+    # .ifdef / .ifndef: defined above this line, so a default can be overridden
+    expect_mem("SIZE = 4\n.ifndef SIZE\nSIZE = 8\n.endif\n.ifdef SIZE\n.byte SIZE\n.endif\n"
+               ".ifndef OTHER\nOTHER = 7\n.endif\n.byte OTHER\n.ifdef NEVER\n.byte 9\n.endif\n",
+               {0: 4, 1: 7}, ".ifdef and .ifndef")
+    # .ifused: a routine (and what only it uses) is assembled only if referenced from outside
+    lib_text = (".ifused used\nused: .byte 1\njmp used\n.endif\n"            # its own jump doesn't count
+                ".ifused unused\nunused: .byte 2\njsr helper\n.endif\n"
+                ".ifused helper\nhelper: .byte 3\n.endif\n"              # only unused uses it
+                ".ifused entry_a, entry_b\nentry_a: .byte 4\nentry_b: .byte 5\n.endif\n"
+                ".ifused never\nnever: .byte 6\n.endif\n")
+    expect_mem("jmp used\njmp entry_b\n" + lib_text,
+               {0: 0x45, 1: 6, 2: 0, 3: 0x45, 4: 11, 5: 0, 6: 1, 7: 0x45, 8: 6, 9: 0, 10: 4, 11: 5},
+               ".ifused drops unreferenced routines, and what only they use")
+    expect_mem("jsr unused\n" + lib_text,
+               {0: 0x4D, 1: 3, 2: 0, 3: 2, 4: 0x4D, 5: 7, 6: 0, 7: 3},
+               ".ifused keeps what a used routine uses")
+    expect_mem(".ifused data\ndata: .byte 1\n.endif\n.ifused code\ncode: lda data\n.endif\n", {},
+               ".ifused with nothing used assembles nothing")
+
+    # .error
+    res, _ = assemble(".if 1\n.error \"bad setting\"\n.endif\n.if 0\n.error \"not this\"\n.endif\n")
+    check(res.returncode != 0 and "t.asm:2: error: bad setting" in res.stderr and "not this" not in res.stderr,
+          ".error only in assembled code: %s" % res.stderr.strip())
+
+
 # ---------------------------------------------------------------------------
 # 4. Errors
 # ---------------------------------------------------------------------------
@@ -288,6 +362,17 @@ ERRORS = [
     (".macro A1\njpnz far\n.endm\n.macro B1\nA1\n.endm\nB1\n.fill 200\nfar: nop\n", 7,
      "relative target is out of range"),
     ("@x: nop\n", 1, "@ labels can only be used inside a macro"),
+    (".include \"nowhere.asm\"\n", 1, "can't find the included file \"nowhere.asm\""),
+    (".include nowhere.asm\n", 1, ".include needs a file name in quotes"),
+    ("nop\n.else\n", 2, ".else without .if"),
+    ("nop\n.endif\n", 2, ".endif without .if"),
+    (".if 1\nnop\n", 1, ".if without .endif"),
+    (".if 1\n.else\n.else\n.endif\n", 3, ".else appears twice"),
+    (".if\n.endif\n", 1, ".if needs an expression"),
+    (".if undefined_thing\n.endif\n", 1, "undefined symbol 'undefined_thing'"),
+    (".ifdef\n.endif\n", 1, ".ifdef needs one name"),
+    (".ifused 1x\n.endif\n", 1, "bad name '1x' in .ifused"),
+    (".endif extra\n", 1, "unexpected text after .endif"),
 ]
 
 
@@ -392,7 +477,8 @@ def main():
     if not os.path.exists(R88ASM):
         sys.exit("build r88asm first (make)")
     for name, fn in (("doc examples", test_doc_examples), ("README system", test_readme_system),
-                     ("features", test_features), ("macros", test_macros), ("errors", test_errors),
+                     ("features", test_features), ("macros", test_macros),
+                     ("include and conditionals", test_include_and_conditionals), ("errors", test_errors),
                      ("showcase example", test_showcase)):
         print("- " + name)
         fn()

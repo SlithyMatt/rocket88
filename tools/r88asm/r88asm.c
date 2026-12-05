@@ -4,7 +4,7 @@
  *
  * Portable C99: builds with gcc (Linux, MinGW) or clang, no extra libraries.
  *
- *   r88asm [-f bin|hex|mem] [-o output] [-l listing] [-p pad] input.asm [more.asm ...]
+ *   r88asm [-f bin|hex|mem] [-o output] [-l listing] [-p pad] [-I dir] input.asm [more.asm ...]
  *
  * Syntax (see README.md in this directory for details):
  *   label:                     define a label at the current address
@@ -15,6 +15,11 @@
  *   .fill count [, value]      emit count copies of a byte
  *   .macro NAME [param, ...]   define a macro, ended by .endmacro (or .endm);
  *                              use it as NAME [argument, ...]
+ *   .include "file"            read another source file here (once per file)
+ *   .if expr / .ifdef NAME / .ifndef NAME / .ifused NAME, .else, .endif
+ *                              conditional assembly (.ifused: NAME is referenced
+ *                              from outside the block)
+ *   .error "message"           stop with an error
  *   mnemonic [operand]         one instruction; operands: a b c bc dd ee (bc) (dd)
  *                              #expression, or an address / label
  *   ; comment
@@ -28,10 +33,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "1.0"
+#define VERSION "1.1"
 #define MAX_LINE 1024
 #define MAX_NAME 64
 #define MAX_PASSES 32
+#define MAX_INCLUDE_DEPTH 16
+#define MAX_COND_DEPTH 64
+#define MAX_PATH_LEN 1024
 
 /* ------------------------------------------------------------------------- */
 /* Opcode table                                                              */
@@ -276,6 +284,8 @@ struct line {
     const char *macro;      /* macro this line was expanded from, or NULL */
     const char *use_file;   /* where the (outermost) macro was used */
     int use_number;
+    int cond;               /* conditional directive: last decision + 1 (0: none yet) */
+    int inactive;           /* in a false conditional block (final pass) */
 };
 
 static struct line *raw_lines;  /* lines as read from the source files */
@@ -304,6 +314,8 @@ struct symbol {
     int known;          /* value is valid */
     int pass;           /* pass in which it was last defined */
     int is_const;       /* defined with = rather than as a label */
+    int refs;           /* references this pass, from outside .ifused blocks for it */
+    int prev_refs;      /* references in the last pass */
 };
 
 static struct symbol *symbols;
@@ -323,6 +335,26 @@ static int unresolved;      /* an unknown value was used during this pass */
 static int errors;
 static struct line *cur;
 static int pc_overflow_reported;
+
+/* Conditional assembly: the .if blocks open at the current line */
+#define MAX_GUARDS 8
+struct cond {
+    int parent;                         /* the code around the block is assembled */
+    int taken;                          /* the condition was true */
+    int in_else;                        /* after .else */
+    int num_guards;                     /* .ifused: the names it tests, whose */
+    char guards[MAX_GUARDS][MAX_NAME];  /* references inside the block don't count */
+    const struct line *at;
+};
+static struct cond conds[MAX_COND_DEPTH];
+static int num_conds;
+static int refs_known;      /* the last pass counted references, for .ifused */
+
+/* Include files */
+static const char *include_dirs[64];
+static int num_include_dirs;
+static char **files_read;   /* every source file read, normalized, so each is read once */
+static int num_files_read;
 
 static void fatal(const char *fmt, ...)
 {
@@ -423,7 +455,8 @@ static struct symbol *find_symbol(const char *name)
     return NULL;
 }
 
-static void define_symbol(const char *name, long value, int known, int is_const)
+/* Find a symbol, or add it, not yet defined (pass 0) */
+static struct symbol *get_symbol(const char *name)
 {
     struct symbol *s = find_symbol(name);
     if (!s) {
@@ -435,6 +468,24 @@ static void define_symbol(const char *name, long value, int known, int is_const)
         memset(s, 0, sizeof(*s));
         strncpy(s->name, name, MAX_NAME - 1);
     }
+    return s;
+}
+
+/* Count a reference to a symbol, unless it is inside an .ifused block that
+   tests that symbol (a routine's references to itself don't keep it) */
+static void note_ref(const char *name)
+{
+    int i, j;
+    for (i = 0; i < num_conds; i++)
+        for (j = 0; j < conds[i].num_guards; j++)
+            if (strcmp(conds[i].guards[j], name) == 0)
+                return;
+    get_symbol(name)->refs++;
+}
+
+static void define_symbol(const char *name, long value, int known, int is_const)
+{
+    struct symbol *s = get_symbol(name);
     if (s->pass == pass) {
         /* defined again in the same pass: only an identical constant is allowed */
         if (!(is_const && s->is_const && known && s->known && s->value == value))
@@ -470,7 +521,7 @@ static void expr_error(const char *msg)
     expr_failed = 1;
 }
 
-static struct value parse_or(void);
+static struct value parse_expr(void);
 
 static int digit_value(int c)
 {
@@ -518,7 +569,7 @@ static struct value parse_primary(void)
     ep = skip_ws(ep);
     if (*ep == '(') {
         ep++;
-        r = parse_or();
+        r = parse_expr();
         ep = skip_ws(ep);
         if (*ep != ')')
             expr_error("missing ')'");
@@ -564,7 +615,9 @@ static struct value parse_postfix(void)
     ep = skip_ws(ep);
     after = read_ident(ep, name);
     if (after) {
-        struct symbol *s = find_symbol(name);
+        struct symbol *s;
+        note_ref(name);
+        s = find_symbol(name);
         ep = after;
         if (s && s->known) {
             r.v = s->value;
@@ -613,6 +666,10 @@ static struct value parse_unary(void)
         ep++;
         r = parse_unary();
         r.v = ~r.v & 0xFFFF;
+    } else if (*ep == '!') {
+        ep++;
+        r = parse_unary();
+        r.v = !r.v;
     } else {
         r = parse_postfix();
     }
@@ -695,7 +752,7 @@ static struct value parse_and(void)
     struct value a = parse_shift(), b;
     for (;;) {
         ep = skip_ws(ep);
-        if (*ep != '&')
+        if (*ep != '&' || ep[1] == '&')
             return a;
         ep++;
         b = parse_shift();
@@ -721,11 +778,59 @@ static struct value parse_or(void)
     struct value a = parse_xor(), b;
     for (;;) {
         ep = skip_ws(ep);
-        if (*ep != '|')
+        if (*ep != '|' || ep[1] == '|')
             return a;
         ep++;
         b = parse_xor();
         a = combine(a, b, a.v | b.v);
+    }
+}
+
+/* Comparisons give 1 or 0 */
+static struct value parse_compare(void)
+{
+    struct value a = parse_or(), b;
+    for (;;) {
+        int op;
+        ep = skip_ws(ep);
+        if (ep[0] == '=' && ep[1] == '=') op = 1;
+        else if (ep[0] == '!' && ep[1] == '=') op = 2;
+        else if (ep[0] == '<' && ep[1] == '=') op = 3;
+        else if (ep[0] == '>' && ep[1] == '=') op = 4;
+        else if (ep[0] == '<' && ep[1] != '<') op = 5;
+        else if (ep[0] == '>' && ep[1] != '>') op = 6;
+        else return a;
+        ep += (op <= 4) ? 2 : 1;
+        b = parse_or();
+        a = combine(a, b, op == 1 ? a.v == b.v : op == 2 ? a.v != b.v : op == 3 ? a.v <= b.v :
+                          op == 4 ? a.v >= b.v : op == 5 ? a.v < b.v : a.v > b.v);
+    }
+}
+
+static struct value parse_logand(void)
+{
+    struct value a = parse_compare(), b;
+    for (;;) {
+        ep = skip_ws(ep);
+        if (ep[0] != '&' || ep[1] != '&')
+            return a;
+        ep += 2;
+        b = parse_compare();
+        a = combine(a, b, a.v && b.v);
+    }
+}
+
+/* The whole grammar, lowest precedence first: || && comparisons | ^ & shifts + - * / unary */
+static struct value parse_expr(void)
+{
+    struct value a = parse_logand(), b;
+    for (;;) {
+        ep = skip_ws(ep);
+        if (ep[0] != '|' || ep[1] != '|')
+            return a;
+        ep += 2;
+        b = parse_logand();
+        a = combine(a, b, a.v || b.v);
     }
 }
 
@@ -735,7 +840,7 @@ static struct value eval(const char *s)
     struct value r;
     ep = s;
     expr_failed = 0;
-    r = parse_or();
+    r = parse_expr();
     ep = skip_ws(ep);
     if (*ep != '\0')
         expr_error("unexpected text in expression");
@@ -894,6 +999,17 @@ static void directive(const char *p)
         }
         for (i = 0; i < count.v; i++)
             emit_byte(value);
+    } else if (ieq(name, "error")) {
+        /* a message in quotes, or the rest of the line */
+        size_t len = strlen(args);
+        if (len >= 2 && args[0] == '"' && args[len - 1] == '"') {
+            args[len - 1] = '\0';
+            error("%s", args + 1);
+        } else {
+            error("%s", args[0] ? args : ".error");
+        }
+    } else if (ieq(name, "include")) {
+        error(".include must be on a line of its own");
     } else {
         error("unknown directive .%s", name);
     }
@@ -1029,6 +1145,108 @@ static void strip_line(const char *src, char *dst)
         *--d = '\0';
 }
 
+/* Is the code at the current line assembled (not in a false .if block)? */
+static int assembling(void)
+{
+    const struct cond *c;
+    if (num_conds == 0)
+        return 1;
+    c = &conds[num_conds - 1];
+    return c->parent && (c->in_else ? !c->taken : c->taken);
+}
+
+/* Handle .if, .ifdef, .ifndef, .ifused, .else and .endif, which are followed
+   even in code that isn't assembled. Returns 0 for any other line. */
+static int conditional(const char *p, struct line *ln)
+{
+    char name[MAX_NAME], sym[MAX_NAME];
+    const char *rest = read_ident(p + 1, name), *q;
+    struct cond *c;
+    int result = 0;
+
+    if (!rest || (*rest && *rest != ' ' && *rest != '\t'))
+        return 0;
+    rest = skip_ws(rest);
+    if (ieq(name, "else") || ieq(name, "endif")) {
+        if (*rest)
+            error("unexpected text after .%s", name);
+        if (num_conds == 0) {
+            error(".%s without .if", name);
+            return 1;
+        }
+        c = &conds[num_conds - 1];
+        if (ieq(name, "endif"))
+            num_conds--;
+        else if (c->in_else)
+            error(".else appears twice for the .if on line %d", c->at->number);
+        else
+            c->in_else = 1;
+        return 1;
+    }
+    if (!ieq(name, "if") && !ieq(name, "ifdef") && !ieq(name, "ifndef") && !ieq(name, "ifused"))
+        return 0;
+    if (num_conds == MAX_COND_DEPTH)
+        fatal("%s:%d: .if blocks are nested more than %d deep", ln->file, ln->number, MAX_COND_DEPTH);
+
+    c = &conds[num_conds];
+    memset(c, 0, sizeof(*c));
+    c->parent = assembling();
+    c->at = ln;
+    if (c->parent) {
+        if (ieq(name, "if")) {
+            struct value v;
+            if (!*rest)
+                error(".if needs an expression");
+            v = eval(rest);
+            if (!v.known) {
+                unresolved = 1;     /* decided in a later pass */
+                if (final_pass && !expr_failed)
+                    error(".if expression must be known before it is used");
+            }
+            result = v.known && v.v != 0;
+        } else if (ieq(name, "ifused")) {
+            /* NAME [, NAME ...]: true if any is referenced from outside the block.
+               The first pass counts references with everything included. */
+            char list[MAX_LINE];
+            char *items[MAX_GUARDS + 1];
+            int n, i;
+            strcpy(list, rest);
+            n = list[0] ? split_list(list, items, MAX_GUARDS + 1) : 0;
+            if (n == 0)
+                error(".ifused needs a name");
+            if (n > MAX_GUARDS)
+                error(".ifused takes at most %d names", MAX_GUARDS);
+            for (i = 0; i < n && i < MAX_GUARDS; i++) {
+                struct symbol *s;
+                q = read_ident(items[i], sym);
+                if (!q || *q) {
+                    error("bad name '%s' in .ifused", items[i]);
+                    continue;
+                }
+                strcpy(c->guards[c->num_guards++], sym);
+                s = find_symbol(sym);
+                if (!refs_known || (s && s->prev_refs > 0))
+                    result = 1;
+            }
+        } else {
+            struct symbol *s;
+            q = read_ident(rest, sym);
+            if (!q || *skip_ws(q))
+                error(".%s needs one name", name);
+            /* defined above this line, in this pass */
+            s = q ? find_symbol(sym) : NULL;
+            result = (s && s->pass == pass) == ieq(name, "ifdef");
+        }
+        /* a decision that changed since the last pass moves addresses */
+        if (ln->cond && ln->cond != result + 1)
+            changed = 1;
+        ln->cond = result + 1;
+    }
+    c->taken = result;
+    num_conds++;
+    return 1;
+}
+
 static void process_line(struct line *ln)
 {
     char text[MAX_LINE];
@@ -1044,6 +1262,14 @@ static void process_line(struct line *ln)
         return;
     strip_line(ln->text, text);
     p = skip_ws(text);
+
+    if (*p == '.' && conditional(p, ln))
+        return;
+    if (!assembling()) {
+        if (final_pass)
+            ln->inactive = 1;
+        return;
+    }
 
     /* label: */
     q = read_ident(p, name);
@@ -1077,8 +1303,18 @@ static void run_pass(void)
     changed = 0;
     unresolved = 0;
     pc_overflow_reported = 0;
+    num_conds = 0;
+    refs_known = pass > 1;
+    for (i = 0; i < num_symbols; i++) {
+        symbols[i].prev_refs = symbols[i].refs;
+        symbols[i].refs = 0;
+    }
     for (i = 0; i < num_lines; i++)
         process_line(&lines[i]);
+    while (num_conds > 0) {
+        cur = (struct line *)conds[--num_conds].at;
+        error(".if without .endif");
+    }
 }
 
 static void assemble(void)
@@ -1097,7 +1333,95 @@ static void assemble(void)
     }
 }
 
-static void read_source(const char *path)
+static const char *is_directive(const char *text, const char *name);
+
+/* Tidy a path so that each file has one spelling: / separators, no "."
+   segments, and "dir/.." removed */
+static void normalize_path(char *path)
+{
+    char *seg[MAX_PATH_LEN / 2];
+    char tmp[MAX_PATH_LEN];
+    int n = 0, i, absolute;
+    char *p, *out = path;
+    for (p = path; *p; p++)
+        if (*p == '\\')
+            *p = '/';
+    absolute = path[0] == '/';
+    strncpy(tmp, path, MAX_PATH_LEN - 1);
+    tmp[MAX_PATH_LEN - 1] = '\0';
+    for (p = strtok(tmp, "/"); p; p = strtok(NULL, "/")) {
+        if (strcmp(p, ".") == 0)
+            continue;
+        if (strcmp(p, "..") == 0 && n > 0 && strcmp(seg[n - 1], "..") != 0)
+            n--;
+        else
+            seg[n++] = p;
+    }
+    if (absolute)
+        *out++ = '/';
+    for (i = 0; i < n; i++) {
+        size_t len = strlen(seg[i]);
+        if (i)
+            *out++ = '/';
+        memmove(out, seg[i], len);
+        out += len;
+    }
+    if (out == path)
+        *out++ = '.';
+    *out = '\0';
+}
+
+static int is_absolute(const char *path)
+{
+    return path[0] == '/' || path[0] == '\\' || (isalpha((unsigned char)path[0]) && path[1] == ':');
+}
+
+/* Has this file been read already? If not, remember it */
+static int first_read(const char *path)
+{
+    int i;
+    for (i = 0; i < num_files_read; i++)
+        if (strcmp(files_read[i], path) == 0)
+            return 0;
+    files_read = xrealloc(files_read, (size_t)(num_files_read + 1) * sizeof(*files_read));
+    files_read[num_files_read] = xrealloc(NULL, strlen(path) + 1);
+    strcpy(files_read[num_files_read++], path);
+    return 1;
+}
+
+/* Find an included file: beside the file that includes it, then in each -I
+   directory. Returns 1 with the path in out if it exists. */
+static int find_include(const char *from, const char *name, char *out)
+{
+    const char *slash = strrchr(from, '/'), *bs = strrchr(from, '\\');
+    FILE *f;
+    int i;
+    if (bs > slash)
+        slash = bs;
+    if (is_absolute(name)) {
+        snprintf(out, MAX_PATH_LEN, "%s", name);
+    } else if (slash) {
+        snprintf(out, MAX_PATH_LEN, "%.*s/%s", (int)(slash - from), from, name);
+    } else {
+        snprintf(out, MAX_PATH_LEN, "%s", name);
+    }
+    for (i = -1; i < num_include_dirs; i++) {
+        if (i >= 0) {
+            if (is_absolute(name))
+                break;
+            snprintf(out, MAX_PATH_LEN, "%s/%s", include_dirs[i], name);
+        }
+        normalize_path(out);
+        f = fopen(out, "rb");
+        if (f) {
+            fclose(f);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void read_source(const char *path, int depth)
 {
     FILE *f = fopen(path, "rb");
     char buf[MAX_LINE + 2];
@@ -1118,6 +1442,38 @@ static void read_source(const char *path)
             ln.number = number;
             ln.text = xrealloc(NULL, len + 1);
             memcpy(ln.text, buf, len + 1);
+
+            /* .include "file": the line is listed, and the file's lines follow it */
+            {
+                char text[MAX_LINE];
+                const char *rest;
+                strip_line(buf, text);
+                rest = is_directive(text, "include");
+                if (rest) {
+                    char name[MAX_PATH_LEN], found[MAX_PATH_LEN];
+                    size_t n = strlen(rest);
+                    ln.skip = 1;
+                    append_line(&raw_lines, &num_raw, &cap_raw, &ln);
+                    if (n < 2 || rest[0] != '"' || rest[n - 1] != '"' || n - 2 >= sizeof(name)) {
+                        line_error(&ln, ".include needs a file name in quotes");
+                        continue;
+                    }
+                    memcpy(name, rest + 1, n - 2);
+                    name[n - 2] = '\0';
+                    if (!find_include(path, name, found)) {
+                        line_error(&ln, "can't find the included file \"%s\"", name);
+                        continue;
+                    }
+                    if (depth >= MAX_INCLUDE_DEPTH)
+                        fatal("%s:%d: includes are nested more than %d deep", path, number, MAX_INCLUDE_DEPTH);
+                    if (first_read(found)) {
+                        char *copy = xrealloc(NULL, strlen(found) + 1);
+                        strcpy(copy, found);
+                        read_source(copy, depth + 1);
+                    }
+                    continue;
+                }
+            }
             append_line(&raw_lines, &num_raw, &cap_raw, &ln);
         }
     }
@@ -1637,7 +1993,8 @@ static void write_listing(FILE *f)
     }
     fprintf(f, "\nSymbols:\n");
     for (i = 0; i < num_symbols; i++)
-        fprintf(f, "  %-24s $%04lX%s\n", symbols[i].name, symbols[i].value & 0xFFFF,
+        if (symbols[i].pass)        /* (not names that were only referenced) */
+            fprintf(f, "  %-24s $%04lX%s\n", symbols[i].name, symbols[i].value & 0xFFFF,
                 symbols[i].is_const ? "  (constant)" : "");
 }
 
@@ -1660,6 +2017,7 @@ static void usage(FILE *f)
         "               mem: Verilog $readmemh image\n"
         "  -l <file>    write a listing\n"
         "  -p <byte>    pad value for gaps in bin output (default 0)\n"
+        "  -I <dir>     also look for .include files in <dir>\n"
         "  -h           show this help\n");
 }
 
@@ -1696,6 +2054,13 @@ int main(int argc, char **argv)
         } else if (strcmp(a, "--version") == 0) {
             printf("r88asm " VERSION "\n");
             return 0;
+        } else if (strcmp(a, "-I") == 0 || (a[0] == '-' && a[1] == 'I' && a[2])) {
+            const char *dir = a[2] ? a + 2 : (i + 1 < argc ? argv[++i] : NULL);
+            if (!dir)
+                fatal("-I needs a directory");
+            if (num_include_dirs == (int)(sizeof(include_dirs) / sizeof(include_dirs[0])))
+                fatal("too many -I directories");
+            include_dirs[num_include_dirs++] = dir;
         } else if (strcmp(a, "-o") == 0 || strcmp(a, "-f") == 0 ||
                    strcmp(a, "-l") == 0 || strcmp(a, "-p") == 0) {
             if (i + 1 >= argc)
@@ -1716,13 +2081,30 @@ int main(int argc, char **argv)
         } else {
             if (!first_input)
                 first_input = a;
-            read_source(a);
             inputs++;
         }
     }
     if (!inputs) {
         usage(stderr);
         return 1;
+    }
+    /* Read the inputs once all the -I directories are known */
+    for (i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        if (strcmp(a, "-I") == 0 || strcmp(a, "-o") == 0 || strcmp(a, "-f") == 0 ||
+            strcmp(a, "-l") == 0 || strcmp(a, "-p") == 0) {
+            i++;
+            continue;
+        }
+        if (a[0] == '-' && a[1] != '\0')
+            continue;
+        {
+            char norm[MAX_PATH_LEN];
+            snprintf(norm, sizeof(norm), "%s", a);
+            normalize_path(norm);
+            if (first_read(norm))
+                read_source(a, 0);
+        }
     }
     expand_macros();
     if (strcmp(format, "bin") && strcmp(format, "hex") && strcmp(format, "mem"))

@@ -21,6 +21,7 @@ r88asm [options] input.asm [more.asm ...]
                mem: Verilog $readmemh image
   -l <file>    write a listing
   -p <byte>    pad value for gaps in bin output (default 0)
+  -I <dir>     also look for .include files in <dir> (can be repeated)
 ```
 Multiple input files are assembled together as one program, in the order given, so they can share labels and constants.
 
@@ -72,7 +73,22 @@ An immediate value of zero (such as `lda #0`) assembles to the shorter Zero mode
 | `*`        | address of the current statement |
 | `name`     | label or constant          |
 
-Operators, from lowest to highest precedence: `|`, `^`, `&`, `<<` `>>`, `+` `-`, `*` `/`, then unary `-` `+` `~`. Parentheses group as usual, and a `.low` or `.high` suffix takes the low or high byte of a value, as in `label.low` or `(table+2).high`.
+Operators, from lowest to highest precedence:
+
+| Operators | |
+|---|---|
+| `\|\|` | logical or: 1 if either side is non-zero, else 0 |
+| `&&` | logical and |
+| `==` `!=` `<` `>` `<=` `>=` | comparisons, giving 1 or 0 |
+| `\|` | bitwise or |
+| `^` | bitwise exclusive or |
+| `&` | bitwise and |
+| `<<` `>>` | shifts |
+| `+` `-` | |
+| `*` `/` | |
+| unary `-` `+` `~` `!` | negate, plus, invert (16 bits), logical not |
+
+Comparisons bind more loosely than the bitwise operators (unlike C), so `FLAGS & 4 == 4` means `(FLAGS & 4) == 4`. Parentheses group as usual, and a `.low` or `.high` suffix takes the low or high byte of a value, as in `label.low` or `(table+2).high`.
 
 Labels and constants can be used before they are defined; the assembler makes as many passes as it needs.
 
@@ -84,8 +100,41 @@ Labels and constants can be used before they are defined; the assembler makes as
 | `.byte value, ...`         | Bytes; a value can also be a `"string"` (also `.db`)        |
 | `.word value, ...`         | 16-bit values, low byte first (also `.addr`, `.dw`)         |
 | `.fill count [, value]`    | `count` copies of a byte (default 0)                       |
+| `.include "file"`          | Read another source file here (see below)                  |
+| `.if`, `.ifdef`, `.ifndef`, `.ifused`, `.else`, `.endif` | Conditional assembly (see below) |
+| `.error "message"`         | Stop with an error, reported at this line                  |
 
 Strings and character constants support the escapes `\n`, `\r`, `\t`, `\0`, `\\`, `\'` and `\"`.
+
+### Include files
+`.include "file"`, on a line of its own, reads another source file as if its lines were there. The file is looked for beside the file that includes it, then in each `-I` directory in order. A file is only ever read once, however many times it is included (or named on the command line), so library files can include the definitions they need without clashing. `.include` happens as the source is read, before conditional assembly, so a `.include` inside a false `.if` block still reads its file.
+
+### Conditional assembly
+Lines between a condition and its `.endif` are assembled only when the condition is true; with `.else`, the lines after it are assembled when it is false. Blocks can be nested. Lines that aren't assembled define no labels and aren't checked, except for the conditional directives themselves.
+
+| Directive | True when |
+|---|---|
+| `.if expression` | the expression is not zero. It can use labels and constants defined later. |
+| `.ifdef NAME` | `NAME` is defined above this line |
+| `.ifndef NAME` | `NAME` is not defined above this line |
+| `.ifused NAME [, NAME ...]` | any of the names is referenced from outside the block |
+
+`.ifdef` and `.ifndef` look only above the line, so a library can give a setting a default that a program overrides by defining it first:
+```
+.ifndef TEXT_LAYER          ; in the library
+TEXT_LAYER = 2
+.endif
+```
+`.ifused` lets a library include only the routines a program uses. Put each routine in a block named after it:
+```
+.ifused print_hex
+print_hex:
+    ...
+    jsr print_digit         ; keeps print_digit, if print_hex is kept
+    rts
+.endif
+```
+The block is assembled if anything outside it refers to `print_hex` (references inside it, such as a loop back to its start, don't count). Whatever only a dropped block refers to is dropped too: the assembler first counts references with every block included, then drops blocks that nothing refers to, and repeats until nothing changes. A block with more than one entry point lists them all, as in `.ifused print_str, print_line`. Macros are defined whether or not they are in a true block, but a macro body can contain conditional blocks.
 
 ### Macros
 A macro is a named block of code with any number of parameters. Each time it's used, it's replaced by its body, with each parameter replaced by the matching argument.
