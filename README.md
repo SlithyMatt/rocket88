@@ -299,6 +299,8 @@ Effectively the same as NOP, but also expects a two-byte operand that will be fe
 ### Documentation
 If you're reading this, you're there already! All the documentation is in markdown, mostly in the [doc](../../tree/main/doc) directory, which contains detailed information about each instruction, as linked in the [opcode table](#opcode-table) above.
 
+[tools/make_datasheet.py](tools/make_datasheet.py) puts all of it in one PDF, the datasheet (`python3 tools/make_datasheet.py ROCKET88_Datasheet.pdf`); each release has it built.
+
 ### Verilog Core
 The code for implementing ROCKET88 on an FPGA is being written in the Verilog hardware description language (HDL). In the [verilog](../../tree/main/verilog) directory, you'll find the Verilog code, starting with [Rocket88.v](verilog/Rocket88.v), which is the top-level module for the core. The core doesn't depend on any board or toolchain, so you can import its .v files into a project for any board.
 
