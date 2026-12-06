@@ -328,6 +328,28 @@ def test_include_and_conditionals():
     check(res.returncode == 0 and mem.get(0) == 0x14 and mem.get(1) == 0 and mem.get(256) == 0,
           "an immediate that would swing between sizes settles: %s" % res.stderr.strip())
 
+    # .incbin, whole and in part
+    with open(os.path.join(work, "data.bin"), "wb") as f:
+        f.write(bytes(range(10)))
+    expect_mem('.byte $AA\n.incbin "data.bin"\n.incbin "data.bin", 7\n.incbin "data.bin", 2, 3\n',
+               dict(enumerate([0xAA] + list(range(10)) + [7, 8, 9] + [2, 3, 4])), ".incbin")
+    # Data past $FFFF: in the binary at its address, and in Intel HEX with an
+    # extended linear address record
+    src = write("big.asm", "nop\n.org $10000\nbig: .byte 1, 2\n.org $1FFFF\n.byte 3, 4\nlda #big >> 16\n")
+    out = os.path.join(work, "big.bin")
+    res = r88asm("-o", out, src)
+    data = open(out, "rb").read() if res.returncode == 0 else b""
+    check(len(data) == 0x20003 and data[0x10000:0x10002] == b"\x01\x02" and data[0x1FFFF:0x20001] == b"\x03\x04"
+          and data[0x20001:] == b"\x14\x01", "data past $FFFF goes at its address: %s" % res.stderr.strip())
+    out = os.path.join(work, "big.hex")
+    r88asm("-f", "hex", "-o", out, src)
+    recs = open(out).read().split()
+    check(":020000040001F9" in recs and ":020000040002F8" in recs and ":01FFFF0003FE" in recs,
+          "Intel HEX: extended linear address records, no record across 64 KB: %s" % recs)
+    out = os.path.join(work, "big.mem")
+    r88asm("-f", "mem", "-o", out, src)
+    check(read_mem(out).get(0x10001) == 2, "$readmemh: addresses past $FFFF")
+
     # .res reserves without output
     expect_mem(".org $10\nvar1: .res 2\nvar2: .ds 1\n.byte 7\n.word var1, var2\n",
                {0x13: 7, 0x14: 0x10, 0x15: 0, 0x16: 0x12, 0x17: 0}, ".res reserves addresses without output")
@@ -356,7 +378,10 @@ ERRORS = [
     ("lda #(1\n", 1, "missing ')'"),
     ("lda #1 2\n", 1, "unexpected text in expression"),
     ("A1 = 1\nA1 = 2\n", 2, "'A1' is already defined"),
-    (".org $FFFF\nnop\nnop\n", 3, "address past $FFFF"),
+    (".org $FFFFFF\nnop\nnop\n", 3, "address past $FFFFFF"),
+    ("lda $10000\n", 1, "does not fit in 16 bits"),
+    (".incbin \"none.bin\"\n", 1, "can't find the file \"none.bin\""),
+    (".incbin nofile\n", 1, ".incbin needs a file name in quotes"),
     ("lda #1/0\n", 1, "division by zero"),
     ("lda #$12G\n", 1, "invalid number"),
     (".macro M a1, a2\nlda #a1\n.endm\nM 1\n", 4, "macro 'M' takes 2 arguments, but 1 was given"),

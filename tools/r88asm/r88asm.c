@@ -14,6 +14,7 @@
  *   .word expr, ...            emit 16-bit values  (also .addr, .dw), little endian
  *   .fill count [, value]      emit count copies of a byte
  *   .res count                 reserve count bytes: move on without output (also .ds)
+ *   .incbin "file" [, offset [, length]]   the bytes of a file
  *   .macro NAME [param, ...]   define a macro, ended by .endmacro (or .endm);
  *                              use it as NAME [argument, ...]
  *   .include "file"            read another source file here (once per file)
@@ -41,6 +42,7 @@
 #define MAX_INCLUDE_DEPTH 16
 #define MAX_COND_DEPTH 64
 #define MAX_PATH_LEN 1024
+#define MAX_ADDR 0x1000000L     /* 16 MB: code below $10000, data anywhere */
 
 /* ------------------------------------------------------------------------- */
 /* Opcode table                                                              */
@@ -330,8 +332,8 @@ static int num_symbols, cap_symbols;
 /* Assembly state                                                            */
 /* ------------------------------------------------------------------------- */
 
-static unsigned char mem[65536];
-static unsigned char written[65536];
+static unsigned char *mem;      /* MAX_ADDR bytes each, allocated in main */
+static unsigned char *written;
 static long pc;
 static int pass;
 static int final_pass;
@@ -867,9 +869,9 @@ static struct value eval(const char *s)
 
 static void emit(long byte)
 {
-    if (pc > 0xFFFF) {
+    if (pc >= MAX_ADDR) {
         if (!pc_overflow_reported)
-            error("address past $FFFF");
+            error("address past $FFFFFF");
         pc_overflow_reported = 1;
         pc++;
         return;
@@ -944,6 +946,8 @@ static int split_list(char *buf, char **items, int max)
     return n;
 }
 
+static int find_include(const char *from, const char *name, char *out);
+
 static void directive(const char *p)
 {
     char name[MAX_NAME];
@@ -965,7 +969,7 @@ static void directive(const char *p)
             error(".org address must be known before it is used");
             return;
         }
-        if (v.v < 0 || v.v > 0xFFFF)
+        if (v.v < 0 || v.v >= MAX_ADDR)
             error(".org address $%lX is out of range", v.v);
         else
             pc = v.v;
@@ -1005,7 +1009,7 @@ static void directive(const char *p)
             error(".fill count must be known before it is used");
             return;
         }
-        if (count.v < 0 || count.v > 65536) {
+        if (count.v < 0 || count.v > MAX_ADDR) {
             error(".fill count %ld is out of range", count.v);
             return;
         }
@@ -1017,11 +1021,61 @@ static void directive(const char *p)
             error(".%s count must be known before it is used", name);
             return;
         }
-        if (count.v < 0 || pc + count.v > 0x10000) {
+        if (count.v < 0 || pc + count.v > MAX_ADDR) {
             error(".%s count %ld is out of range", name, count.v);
             return;
         }
         pc += count.v;
+    } else if (ieq(name, "incbin")) {
+        /* "file" [, offset [, length]]: the file's bytes, from offset (0),
+           length of them (to the end) */
+        char path[MAX_PATH_LEN], found[MAX_PATH_LEN];
+        struct value off = {0, 1}, len = {-1, 1};
+        FILE *bf;
+        long size, k;
+        n = split_list(args, items, 4);
+        if (n < 1 || n > 3 || items[0][0] != '"' || strlen(items[0]) < 2 ||
+            items[0][strlen(items[0]) - 1] != '"') {
+            error(".incbin needs a file name in quotes, then an optional offset and length");
+            return;
+        }
+        snprintf(path, sizeof(path), "%.*s", (int)strlen(items[0]) - 2, items[0] + 1);
+        if (n >= 2)
+            off = eval(items[1]);
+        if (n == 3)
+            len = eval(items[2]);
+        if (!off.known || !len.known) {
+            error(".incbin offset and length must be known before they are used");
+            return;
+        }
+        if (!find_include(cur->file, path, found) || !(bf = fopen(found, "rb"))) {
+            error("can't find the file \"%s\"", path);
+            return;
+        }
+        fseek(bf, 0, SEEK_END);
+        size = ftell(bf);
+        if (off.v < 0 || off.v > size) {
+            fclose(bf);
+            error(".incbin offset %ld is past the end of \"%s\" (%ld bytes)", off.v, path, size);
+            return;
+        }
+        if (n < 3)
+            len.v = size - off.v;
+        if (len.v < 0 || off.v + len.v > size) {
+            fclose(bf);
+            error(".incbin length %ld is past the end of \"%s\" (%ld bytes)", len.v, path, size);
+            return;
+        }
+        fseek(bf, off.v, SEEK_SET);
+        if (final_pass) {
+            for (k = 0; k < len.v; k++) {
+                int c = fgetc(bf);
+                emit(c == EOF ? 0 : c);
+            }
+        } else {
+            pc += len.v;            /* (only the size matters before the last pass) */
+        }
+        fclose(bf);
     } else if (ieq(name, "error")) {
         /* a message in quotes, or the rest of the line */
         size_t len = strlen(args);
@@ -1924,7 +1978,7 @@ static int used_range(long *lo, long *hi)
     long a;
     *lo = -1;
     *hi = -1;
-    for (a = 0; a < 65536; a++) {
+    for (a = 0; a < MAX_ADDR; a++) {
         if (written[a]) {
             if (*lo < 0)
                 *lo = a;
@@ -1945,17 +1999,24 @@ static void write_bin(FILE *f, int pad)
 
 static void write_hex(FILE *f)
 {
-    long a = 0;
-    while (a < 65536) {
+    long a = 0, upper = 0;
+    while (a < MAX_ADDR) {
         int n = 0, sum, i;
         if (!written[a]) {
             a++;
             continue;
         }
-        while (n < 16 && a + n < 65536 && written[a + n])
+        if ((a >> 16) != upper) {
+            /* an extended linear address record: the upper 16 bits */
+            upper = a >> 16;
+            fprintf(f, ":02000004%04lX%02X\n", upper,
+                    (unsigned)(-(2 + 4 + (int)(upper >> 8) + (int)(upper & 0xFF))) & 0xFF);
+        }
+        /* up to 16 bytes, not crossing a 64 KB boundary */
+        while (n < 16 && a + n < MAX_ADDR && written[a + n] && (n == 0 || ((a + n) & 0xFFFF) != 0))
             n++;
         sum = n + (int)((a >> 8) & 0xFF) + (int)(a & 0xFF);
-        fprintf(f, ":%02X%04lX00", n, a);
+        fprintf(f, ":%02X%04lX00", n, a & 0xFFFF);
         for (i = 0; i < n; i++) {
             fprintf(f, "%02X", mem[a + i]);
             sum += mem[a + i];
@@ -1971,7 +2032,7 @@ static void write_mem(FILE *f)
     long a = 0;
     int col = 0;
     int in_run = 0;
-    for (a = 0; a < 65536; a++) {
+    for (a = 0; a < MAX_ADDR; a++) {
         if (!written[a]) {
             if (in_run && col)
                 fputc('\n', f);
@@ -2010,11 +2071,11 @@ static void write_listing(FILE *f)
         do {
             bytes[0] = '\0';
             for (j = 0; j < 4 && shown + j < ln->count; j++)
-                sprintf(bytes + 3 * j, "%02X ", mem[(ln->addr + shown + j) & 0xFFFF]);
+                sprintf(bytes + 3 * j, "%02X ", mem[(ln->addr + shown + j) % MAX_ADDR]);
             if (shown == 0)
-                fprintf(f, "%s %04lX  %-12s  %s\n", number, ln->addr & 0xFFFF, bytes, ln->text);
+                fprintf(f, "%s %04lX  %-12s  %s\n", number, ln->addr, bytes, ln->text);
             else
-                fprintf(f, "       %04lX  %-12s\n", (ln->addr + shown) & 0xFFFF, bytes);
+                fprintf(f, "       %04lX  %-12s\n", ln->addr + shown, bytes);
             shown += 4;
         } while (shown < ln->count);
     }
@@ -2022,7 +2083,7 @@ static void write_listing(FILE *f)
     for (i = 0; i < num_symbols; i++)
         if (symbols[i].pass == pass)    /* defined in the final pass: not names that
                                            were only referenced, or dropped */
-            fprintf(f, "  %-24s $%04lX%s\n", symbols[i].name, symbols[i].value & 0xFFFF,
+            fprintf(f, "  %-24s $%04lX%s\n", symbols[i].name, symbols[i].value & 0xFFFFFF,
                 symbols[i].is_const ? "  (constant)" : "");
 }
 
@@ -2134,6 +2195,10 @@ int main(int argc, char **argv)
                 read_source(a, 0);
         }
     }
+    mem = calloc(MAX_ADDR, 1);
+    written = calloc(MAX_ADDR, 1);
+    if (!mem || !written)
+        fatal("out of memory");
     expand_macros();
     if (strcmp(format, "bin") && strcmp(format, "hex") && strcmp(format, "mem"))
         fatal("unknown format '%s' (use bin, hex or mem)", format);

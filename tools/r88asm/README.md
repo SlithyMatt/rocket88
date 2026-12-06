@@ -27,6 +27,8 @@ Multiple input files are assembled together as one program, in the order given, 
 
 A raw binary covers only the addresses that were assembled, from the lowest to the highest. For example, a ROM assembled at $F000-$FFFF produces a 4 KB file. Intel HEX and `$readmemh` images record the address of each byte, so they don't need padding.
 
+Code is assembled for the CPU's 64 KB, but data can go anywhere up to 16 MB ($FFFFFF), for a system whose program file is loaded into more memory than the CPU sees at once (MiSTeRocket loads each byte of a file at the SDRAM address equal to its offset). An instruction's address operand must still fit in 16 bits. Intel HEX output uses extended linear address records for data past $FFFF.
+
 Errors are reported as `file:line: error: message`, and no output is written if there are any.
 
 ## Syntax
@@ -100,6 +102,7 @@ Labels and constants can be used before they are defined; the assembler makes as
 | `.byte value, ...`         | Bytes; a value can also be a `"string"` (also `.db`)        |
 | `.word value, ...`         | 16-bit values, low byte first (also `.addr`, `.dw`)         |
 | `.fill count [, value]`    | `count` copies of a byte (default 0)                       |
+| `.incbin "file" [, offset [, length]]` | The bytes of a file (all of it, or `length` bytes from `offset`), found like an `.include` file |
 | `.res count`               | Reserve `count` bytes: move the address on without writing anything (also `.ds`). For variables: `score: .res 2` |
 | `.include "file"`          | Read another source file here (see below)                  |
 | `.if`, `.ifdef`, `.ifndef`, `.ifused`, `.else`, `.endif` | Conditional assembly (see below) |
