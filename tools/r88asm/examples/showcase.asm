@@ -38,6 +38,7 @@ R_BRK_OK    = RESULTS+33    ; $B0 if the BRK count was checked
 R_ZERO      = RESULTS+34    ; Zero mode results (4 bytes)
 R_CALLS     = RESULTS+38    ; number of conditional calls taken
 R_SUM2      = RESULTS+39    ; 16-bit sum of expressions (2 bytes)
+R_SIGNED    = RESULTS+41    ; signed arithmetic results (5 bytes)
 
 ; Inputs
 NUM1        = $12F0
@@ -344,6 +345,50 @@ tally:
     inc ee                  ; INC EE
     rts
 calls_done:
+
+; ---------------------------------------------------------------------------
+; Task 13: signed arithmetic with the overflow flag
+; ---------------------------------------------------------------------------
+    lda #100
+    add #50                 ; 150 is over 127, so V = 1
+    jpvc no_clamp           ; JPVC: not taken, the sum overflowed
+    lda #127                ; clamp to the largest signed value
+no_clamp:
+    sta R_SIGNED            ; 127
+    lda #100
+    add #50
+    lda p                   ; LDA P: the flags, with V in bit 1
+    and #%00000010
+    sta R_SIGNED+1          ; 2
+
+    lda #$F6                ; -10
+    ldc #5
+    jsr signed_lt           ; -10 < 5
+    stb R_SIGNED+2          ; 1
+    lda #$50                ; 80
+    ldc #$B0                ; -80
+    jsr signed_lt           ; 80 < -80: the compare overflows
+    stb R_SIGNED+3          ; 0
+    lda #$B0
+    ldc #$50
+    jsr signed_lt           ; -80 < 80: the compare overflows
+    stb R_SIGNED+4          ; 1
+    jmpr signed_done
+
+; B = 1 if A < C as signed values, otherwise 0: A is less when S and V differ
+signed_lt:
+    ldbz
+    cpa c                   ; CPA C
+    jpvs slt_overflow       ; JPVS
+    jmpp slt_done           ; no overflow: S = 0 means A >= C
+    jmpr slt_less
+slt_overflow:
+    jmpn slt_done           ; overflow: S = 1 means A >= C
+slt_less:
+    ldb #1
+slt_done:
+    rts
+signed_done:
 
 ; ---------------------------------------------------------------------------
 ; Done: mark it and wait for interrupts

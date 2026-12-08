@@ -60,11 +60,11 @@ always @(negedge sysClock) begin
 	clocks = clocks + 1;
 	if (writeMem) $display("W %h %h", extA, extD);
 	if (!cpu.decoder.r_init && (cpu.decoder.r_step == 0)) begin
-		$display("F %h %h %h %h %h %h %h %b %b %b %b %b %0d",
+		$display("F %h %h %h %h %h %h %h %b %b %b %b %b %b %0d",
 			cpu.registers.r_PC, cpu.registers.r_A, cpu.registers.r_B, cpu.registers.r_C,
 			cpu.registers.r_DD, cpu.registers.r_EE, cpu.registers.r_SP,
 			cpu.decoder.r_signFlag, cpu.decoder.r_zeroFlag, cpu.decoder.r_carryFlag,
-			cpu.decoder.r_decMode, ~cpu.decoder.r_irqEn, clocks);
+			cpu.decoder.r_decMode, ~cpu.decoder.r_irqEn, cpu.decoder.r_overflowFlag, clocks);
 		if (cpu.registers.r_PC == stopAddr) begin
 			$display("END");
 			$finish;

@@ -58,6 +58,7 @@ Instructions are written as in the [instruction set reference](../../doc/instruc
 |----------------------|-------------------------------------------------------|
 | (none)               | Implicit or Zero (`ldaz`, `pha`, `nop`)               |
 | `a`, `b`, `c`        | Register                                              |
+| `p`                  | Status register (`lda p`)                             |
 | `bc`, `dd`, `ee`     | 16-bit register (`inc bc`, `lds bc`)                  |
 | `(bc)`, `(dd)`       | Indirect                                              |
 | `#expression`        | Immediate                                             |
@@ -168,7 +169,7 @@ main.asm:42: error: value 261 does not fit in a byte (in macro 'STORE8', defs.as
 ```
 
 ## Example
-[examples/showcase.asm](examples/showcase.asm) is a ROM image that tours the instruction set: it copies a string, does 16-bit and BCD arithmetic, multiplies in a subroutine, scans a table, works the stack, counts BRKs in an interrupt handler, dispatches through a jump table, and makes conditional subroutine calls, storing each result in RAM. It uses every documented instruction except RST, every operand form, and macros (`ADD16` with expression arguments, and `FILL` with a local label, used twice).
+[examples/showcase.asm](examples/showcase.asm) is a ROM image that tours the instruction set: it copies a string, does 16-bit and BCD arithmetic, multiplies in a subroutine, scans a table, works the stack, counts BRKs in an interrupt handler, dispatches through a jump table, makes conditional subroutine calls, and clamps and compares signed values with the overflow flag, storing each result in RAM. It uses every documented instruction except RST, every operand form, and macros (`ADD16` with expression arguments, and `FILL` with a local label, used twice).
 ```
 ./r88asm -l examples/showcase.lst examples/showcase.asm
 ```

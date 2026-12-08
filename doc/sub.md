@@ -6,14 +6,16 @@ Subtracts the value referenced by the operand from the A register, and stores th
 
 Note that this is the opposite sense from the compare instructions ([CPA](cpx.md#cpa-cpaz), etc.), which set the carry flag when no borrow is required.
 
-If the Decimal flag is set (see [SED](set.md#sed)), both values are treated as binary-coded decimal (BCD), and the difference is BCD. A negative difference wraps around from 100, with the carry flag set to show the borrow.
+The overflow flag (V) is set if the difference doesn't fit in a signed byte (-128 to 127): subtracting a negative value from a positive one gives a negative difference, or subtracting a positive value from a negative one gives a positive difference.
+
+If the Decimal flag is set (see [SED](set.md#sed)), both values are treated as binary-coded decimal (BCD), and the difference is BCD. A negative difference wraps around from 100, with the carry flag set to show the borrow. V is cleared.
 
 Assemblers should support two different mnemonics for the Zero mode opcode:
 ```
 subz
 sub #0
 ```
-SUBZ has the same effect as [ADDZ](add.md#add-addz): A is unchanged, S and Z are set from A, and the carry flag is cleared.
+SUBZ has the same effect as [ADDZ](add.md#add-addz): A is unchanged, S and Z are set from A, and the carry and overflow flags are cleared.
 
 ## Addressing Modes
 | Mode        | Opcode (hex) | Cycles |
@@ -33,6 +35,7 @@ A will contain the difference.
 S is set when the difference is negative (i.e. bit 7 is set)
 Z is set when the difference is zero
 C is set when a borrow was required
+V is set when the difference overflows as a signed value (cleared in decimal mode)
 Other flags unaffected
 
 ## Stack Effects
@@ -42,8 +45,10 @@ None
 ```
 lda #$50    ; A = $50
 sub #$20    ; A = $30, carry = 0
-sub #$40    ; A = $F0, S = 1, carry = 1
+sub #$40    ; A = $F0, S = 1, carry = 1, V = 0
 sub a       ; A = $00, Z = 1, carry = 0
+lda #$80    ; -128
+sub #$01    ; A = $7F, S = 0, carry = 0, V = 1
 sed         ; decimal mode
 lda #$42
 sub #$15    ; A = $27, carry = 0
@@ -82,6 +87,7 @@ A will contain the difference.
 S is set when the difference is negative (i.e. bit 7 is set)
 Z is set when the difference is zero
 C is set when a borrow was required
+V is set when the difference overflows as a signed value (cleared in decimal mode)
 Other flags unaffected
 
 ## Stack Effects

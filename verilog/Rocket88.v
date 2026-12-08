@@ -60,6 +60,7 @@ wire [1:0] regAddrSel;		// address register selection
 wire carryIn;					// carry flag value
 wire aluCarryIn;				// carry into ALU
 wire carryOut;					// ALU carry output value
+wire overflowOut;				// ALU overflow output value
 wire aluSign;					// ALU result sign
 wire aluZero;					// ALU result zero (8-bit)
 wire aluZero16;				// ALU result zero (16-bit)
@@ -74,6 +75,7 @@ wire signFlag;					// sign flag
 wire zeroFlag;					// zero flag
 wire rightSel;					// right value select (regRight/intD)
 wire breakFlag;				// break flag
+wire overflowFlag;			// overflow flag
 wire irqEn;						// IRQ enable
 wire aluResult;				// put ALU result on internal data bus
 wire loadResult;				// disable ALU operation and load last ALU result
@@ -127,6 +129,7 @@ r88_regblock registers (
 	.carryIn(carryIn),
 	.decMode(decMode),
 	.breakFlag(breakFlag),
+	.overflowFlag(overflowFlag),
 	.irqEn(irqEn),
 	.incPC(incPC),
 	.pcLoadMC(pcLoadMC),
@@ -148,6 +151,7 @@ r88_alu alu (
 	.aluOp(aluOp),
 	.carryIn(aluCarryIn),
 	.carryOut(carryOut),
+	.overflowOut(overflowOut),
 	.signOut(aluSign),
 	.zeroOut(aluZero),
 	.zero16Out(aluZero16),
@@ -183,6 +187,7 @@ r88_decoder decoder (
 	.carryIn(carryIn),
 	.aluCarryIn(aluCarryIn),
 	.carryOut(carryOut),
+	.overflowOut(overflowOut),
 	.aluSign(aluSign),
 	.aluZero(aluZero),
 	.aluZero16(aluZero16),
@@ -197,6 +202,7 @@ r88_decoder decoder (
 	.zeroFlag(zeroFlag),
 	.rightSel(rightSel),
 	.breakFlag(breakFlag),
+	.overflowFlag(overflowFlag),
 	.irqEn(irqEn),
 	.aluResult(aluResult),
 	.loadResult(loadResult),

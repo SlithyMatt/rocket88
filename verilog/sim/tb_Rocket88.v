@@ -75,6 +75,7 @@ wire fZ = cpu.decoder.r_zeroFlag;
 wire fC = cpu.decoder.r_carryFlag;
 wire fD = cpu.decoder.r_decMode;
 wire fIEn = cpu.decoder.r_irqEn;
+wire fV = cpu.decoder.r_overflowFlag;
 
 // Count instruction fetches at the IRQ/BRK handler
 integer irq_entries = 0;
@@ -220,6 +221,9 @@ reg [15:0] m_inca, m_decb, m_incdec, m_neg, m_neg0, m_incm;
 reg [15:0] m_lsr, m_ror, m_asl, m_rol, m_shreg, m_lsrnn, m_rolbc;
 reg [15:0] m_or, m_and, m_xor, m_nor, m_nnd, m_xnr, m_xora, m_andz, m_inv, m_logm;
 reg [15:0] m_php, m_plp;
+reg [15:0] m_vadd, m_vadd2, m_vadd3, m_vadc, m_vsub, m_vsub2, m_vsbc, m_vcp, m_vcp2;
+reg [15:0] m_vinc, m_vdec, m_vincb, m_vneg, m_vincm, m_vaddz, m_vlogic, m_vbcd;
+reg [15:0] m_ldap, m_ldap0, m_vphp, m_vplp, m_jv;
 reg [15:0] m_jmpr, m_jmprb, m_jmp, m_jmpi, m_jz, m_js, m_jc;
 reg [15:0] m_jsr, m_jsrr, m_jsri, m_jsrz, m_jsnc, m_jsrn;
 reg [15:0] m_brk, m_hlt, m_hlt_done, m_sei, m_masked, m_nmi0, m_nmi1, m_nops, m_rst;
@@ -261,6 +265,7 @@ initial begin
 	mem[16'h3000] = 8'h05;
 	mem[16'h3001] = 8'h02;
 	mem[16'h3002] = 8'h80;
+	mem[16'h3003] = 8'h7F;
 
 	pc = 16'h0200;
 
@@ -344,6 +349,30 @@ initial begin
 	e2(8'h24, 8'h0F); e1(8'hC7); e1(8'h30); e1(8'hCF);     m_inv = pc;   // INV B, LDCZ, INV C
 	e3(8'hC5, 16'h3000); e2(8'h24, 8'h30); e2(8'h34, 8'h01); e1(8'hD6); m_logm = pc; // ORA $3000, AND (BC)
 
+	// --- Overflow (V), LDA P
+	e2(8'h14, 8'h7F); e2(8'h84, 8'h01);                    m_vadd = pc;  // $7F + 1: V
+	e2(8'h84, 8'h01);                                      m_vadd2 = pc; // $80 + 1: no V
+	e2(8'h14, 8'h80); e2(8'h84, 8'h80);                    m_vadd3 = pc; // $80 + $80: V, carry
+	e1(8'hFC); e2(8'h14, 8'h7E); e2(8'h8C, 8'h01);         m_vadc = pc;  // SEC, ADC: $7E + 1 + 1
+	e2(8'h14, 8'h80); e2(8'h94, 8'h01);                    m_vsub = pc;  // $80 - 1: V
+	e2(8'h14, 8'h01); e2(8'h94, 8'h02);                    m_vsub2 = pc; // 1 - 2: no V
+	e1(8'hFB); e2(8'h14, 8'h7F); e2(8'h9C, 8'hFF);         m_vsbc = pc;  // CLC, SBC: $7F - $FF
+	e2(8'h14, 8'h50); e2(8'h1C, 8'hB0);                    m_vcp = pc;   // CPA #$B0: 80 vs -80, V
+	e2(8'h24, 8'h90); e1(8'h29);                           m_vcp2 = pc;  // CPB A: -112 vs 80, V
+	e2(8'h14, 8'h7F); e1(8'h87);                           m_vinc = pc;  // INC A: $7F -> $80
+	e1(8'h9F);                                             m_vdec = pc;  // DEC A: $80 -> $7F
+	e2(8'h24, 8'hFF); e1(8'h8F);                           m_vincb = pc; // INC B: $FF -> 0
+	e2(8'h14, 8'h80); e1(8'hB7);                           m_vneg = pc;  // NEG $80
+	e2(8'h24, 8'h30); e2(8'h34, 8'h03); e1(8'hBF);         m_vincm = pc; // INC (BC): $7F -> $80
+	e1(8'h80);                                             m_vaddz = pc; // ADDZ clears V
+	e2(8'h14, 8'h7F); e2(8'h84, 8'h01); e2(8'hC4, 8'h01); e1(8'hB1); e1(8'h40); e1(8'hFD);
+	                                                       m_vlogic = pc;// ORA, ASL, EXD, INC BC keep V
+	e1(8'hD7); e2(8'h14, 8'h79); e2(8'h84, 8'h10); e1(8'hDF); m_vbcd = pc; // BCD 79+10: no V
+	e2(8'h14, 8'h7F); e2(8'h84, 8'h01); e1(8'hA0);         m_ldap = pc;  // LDA P: S, V
+	e1(8'h91); e1(8'hA0);                                  m_ldap0 = pc; // SUB A, LDA P: Z
+	e2(8'h14, 8'h7F); e2(8'h84, 8'h01); e1(8'hE7); e1(8'h80); m_vphp = pc; // V, PHP, ADDZ
+	e1(8'hEF);                                             m_vplp = pc;  // PLP restores V
+
 	// --- Flags and P on the stack
 	e1(8'hFC); e1(8'hD7); e1(8'hF0); e1(8'hE7);            // SEC, SED, SEI, PHP
 	e1(8'hFB); e1(8'hDF); e1(8'hF1);                       m_php = pc;   // CLC, CLD, CLI
@@ -377,6 +406,12 @@ initial begin
 	e2(8'h24, 8'h31); e2(8'h34, 8'h04); word(16'h3104, pc + 16'd2);
 	e1(8'h76); e1(8'h70);
 	e1(8'hFC); e2(8'h74, 8'h01); e1(8'h60);                m_jc = pc;    // DD=5
+	// Overflow: JPVS taken, JPVC not taken, JPVC taken, JPVS not taken, JPVC backward
+	e2(8'h14, 8'h7F); e2(8'h84, 8'h01); e2(8'hA4, 8'h01); e1(8'h70);
+	e2(8'hAC, 8'h01); e1(8'h60);                           // DD=6
+	e1(8'h80); e2(8'hAC, 8'h01); e1(8'h70);
+	e2(8'hA4, 8'h01); e1(8'h60);                           // DD=7
+	e2(8'h44, 8'h03); e1(8'h60); e2(8'h44, 8'h02); e2(8'hAC, 8'hFB); m_jv = pc; // DD=8
 
 	// --- Subroutines
 	e1(8'h10); e3(8'h4D, 16'h0600);                        m_jsr = pc;   // JSR $0600
@@ -401,7 +436,7 @@ initial begin
 
 	// --- Undocumented NOPs
 	e2(8'h14, 8'h3C); e2(8'h24, 8'h3D);
-	e1(8'h41); e2(8'hA4, 8'hEE); e1(8'hFF); e1(8'hA8); e3(8'h0D, 16'hEEEE); e2(8'h0C, 8'hEE); m_nops = pc;
+	e1(8'h41); e2(8'hB4, 8'hEE); e1(8'hFF); e1(8'hA8); e2(8'hBC, 8'hEE); e1(8'hB0); e3(8'h0D, 16'hEEEE); e2(8'h0C, 8'hEE); m_nops = pc;
 
 	// --- RST
 	e1(8'hF6);                                             m_rst = pc;
@@ -483,6 +518,29 @@ initial begin
 	run_to(m_inv);   check8("INV B", B, 8'hF0); check8("INV C", C, 8'hFF); check1("INV C S", fS, 1);
 	run_to(m_logm);  check8("ORA NN / AND (BC)", A, 8'h02);
 
+	section("overflow (V) and LDA P");
+	run_to(m_vadd);  check8("V ADD", A, 8'h80); check1("V ADD $7F+1", fV, 1); flags("V ADD", 1, 0, 0);
+	run_to(m_vadd2); check8("V ADD2", A, 8'h81); check1("V ADD $80+1", fV, 0);
+	run_to(m_vadd3); check8("V ADD3", A, 8'h00); check1("V ADD $80+$80", fV, 1); flags("V ADD3", 0, 1, 1);
+	run_to(m_vadc);  check8("V ADC", A, 8'h80); check1("V ADC $7E+1+C", fV, 1);
+	run_to(m_vsub);  check8("V SUB", A, 8'h7F); check1("V SUB $80-1", fV, 1); flags("V SUB", 0, 0, 0);
+	run_to(m_vsub2); check8("V SUB2", A, 8'hFF); check1("V SUB 1-2", fV, 0); flags("V SUB2", 1, 0, 1);
+	run_to(m_vsbc);  check8("V SBC", A, 8'h80); check1("V SBC $7F-$FF", fV, 1);
+	run_to(m_vcp);   check8("V CPA A kept", A, 8'h50); check1("V CPA #N", fV, 1); flags("V CPA", 1, 0, 0);
+	run_to(m_vcp2);  check1("V CPB A", fV, 1); flags("V CPB", 0, 0, 1);
+	run_to(m_vinc);  check8("V INC A", A, 8'h80); check1("V INC A", fV, 1);
+	run_to(m_vdec);  check8("V DEC A", A, 8'h7F); check1("V DEC A", fV, 1);
+	run_to(m_vincb); check8("V INC B", B, 8'h00); check1("V INC B", fV, 0);
+	run_to(m_vneg);  check8("V NEG", A, 8'h80); check1("V NEG $80", fV, 1);
+	run_to(m_vincm); check8("V INC (BC)", mem[16'h3003], 8'h80); check1("V INC (BC)", fV, 1);
+	run_to(m_vaddz); check1("V ADDZ", fV, 0);
+	run_to(m_vlogic);check8("V logic A", A, 8'h02); check1("V kept by logic/shift/16-bit", fV, 1);
+	run_to(m_vbcd);  check8("V BCD 79+10", A, 8'h89); check1("V BCD", fV, 0);
+	run_to(m_ldap);  check8("LDA P", A, 8'h82); flags("LDA P", 1, 0, 0); check1("LDA P V", fV, 1);
+	run_to(m_ldap0); check8("LDA P Z", A, 8'h40); flags("LDA P keeps flags", 0, 1, 0);
+	run_to(m_vphp);  check8("PHP V bit", mem[16'h04FF], 8'h82); check1("V after ADDZ", fV, 0);
+	run_to(m_vplp);  check1("PLP V", fV, 1); check16("PLP SP", SP, 16'h0500);
+
 	section("flags and PHP/PLP");
 	run_to(m_php);   check8("PHP C,I,D bits", mem[16'h04FF] & 8'h38, 8'h38); check16("PHP SP", SP, 16'h04FF);
 	                 check1("CLC", fC, 0); check1("CLD", fD, 0); check1("CLI", fIEn, 1);
@@ -496,6 +554,7 @@ initial begin
 	run_to(m_jz);    check16("Z jumps poison", EE, 16'h0000); check16("Z jumps fall-through", DD, 16'h0003);
 	run_to(m_js);    check16("S jumps poison", EE, 16'h0000); check16("S jumps fall-through", DD, 16'h0004);
 	run_to(m_jc);    check16("C jumps poison", EE, 16'h0000); check16("C jumps fall-through", DD, 16'h0005);
+	run_to(m_jv);    check16("V jumps poison", EE, 16'h0000); check16("V jumps fall-through", DD, 16'h0008);
 
 	section("subroutines");
 	run_to(m_jsr);   check8("JSR NN", A, 8'h5A); check16("JSR SP", SP, 16'h0500);

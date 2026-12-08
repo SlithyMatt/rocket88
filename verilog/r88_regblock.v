@@ -28,6 +28,7 @@ module r88_regblock (
 	input 	carryIn,
 	input		decMode,
 	input		breakFlag,
+	input		overflowFlag,
 	input		irqEn,
 	input    incPC,			// PC = PC + 1 (ignored if writing PC)
 	input		pcLoadMC,		// PC = memory controller address register (ignored if writing PC)
@@ -72,9 +73,9 @@ reg [15:0] r_PC = 16'h0000;
 // Stack Pointer
 reg [15:0] r_SP = 16'hFFF9;
 
-// Processor status as seen on the bus: S Z C I D K - -
+// Processor status as seen on the bus: S Z C I D K V -
 // (I is Interrupt *Disable*, so it is the inverse of irqEn)
-wire [7:0] w_P = {signFlag, zeroFlag, carryIn, ~irqEn, decMode, breakFlag, 2'b00};
+wire [7:0] w_P = {signFlag, zeroFlag, carryIn, ~irqEn, decMode, breakFlag, overflowFlag, 1'b0};
 
 // Register read onto the internal data bus (with regRead)
 reg [7:0] r_intD;

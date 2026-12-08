@@ -11,6 +11,8 @@ lda #0
 ```
 Given an immediate operand with the value zero, the assembler should produce the Zero mode opcode, rather than the Immediate opcode followed by an explicit zero byte for an operand.
 
+`lda p` copies the processor status register (P) into A, with the flags arranged as shown for [PHP](phx.md#php). Unlike the other forms, it doesn't change any flags, so A holds exactly the flags as they were. It is the same as PHP followed by PLA, but faster and without using the stack.
+
 ## Addressing Modes
 | Mode        | Opcode (hex) | Cycles |
 |-------------|--------------|--------|
@@ -22,6 +24,7 @@ Given an immediate operand with the value zero, the assembler should produce the
 | Absolute    | 15           | 4      |
 | BC Indirect | 16           | 2      |
 | DD Indirect | 50           | 2      |
+| P Register  | A0           | 2      |
 
 ## Register Effects
 A will contain value referenced by operand. No other registers affected.
@@ -30,6 +33,8 @@ A will contain value referenced by operand. No other registers affected.
 S is set when value is negative (i.e. bit 7 is set)
 Z is set when value is zero
 Other flags unaffected
+
+LDA P doesn't affect any flags.
 
 ## Stack Effects
 None
@@ -46,6 +51,14 @@ lda c       ; A = 2
 lda (bc)    ; A = 3
 ldaz        ; A = 0
 lda $0102   ; A = 3
+```
+
+The following code reads the flags into A after an addition that overflows, and keeps only the overflow flag (bit 1).
+```
+lda #$7F
+add #1      ; A = $80, S = 1, V = 1, carry = 0
+lda p       ; S and V bits: A = $82, S = 1, V = 1
+and #%00000010 ; A = 2
 ```
 
 # LDB, LDBZ

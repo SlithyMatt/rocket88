@@ -4,7 +4,7 @@
 ## Behavior
 Subtracts one from the value in a register. Decrements are always binary, even when the Decimal flag is set.
 
-For the 8-bit forms (A, B and C), the carry flag is set when a borrow is required (the value wraps around from $00 to $FF), and S and Z are set from the new value. For the 16-bit forms (BC, DD and EE), only the Zero flag is affected, being set when the new value is zero.
+For the 8-bit forms (A, B and C), the carry flag is set when a borrow is required (the value wraps around from $00 to $FF), the overflow flag is set when the value goes from $80 (-128) to $7F (127), and S and Z are set from the new value. For the 16-bit forms (BC, DD and EE), only the Zero flag is affected, being set when the new value is zero.
 
 There is no form to decrement a value in memory.
 
@@ -26,6 +26,7 @@ For A, B and C:
 S is set when the new value is negative (i.e. bit 7 is set)
 Z is set when the new value is zero
 C is set when the value wrapped around from $00
+V is set when the value went from $80 to $7F
 Other flags unaffected
 
 For BC, DD and EE:

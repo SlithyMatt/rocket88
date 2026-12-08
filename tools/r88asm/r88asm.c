@@ -51,6 +51,7 @@
 enum form {
     F_NONE,     /* no operand                 */
     F_A, F_B, F_C,
+    F_P,        /* p (the status register)    */
     F_BC, F_DD, F_EE,
     F_IND_BC,   /* (bc)                       */
     F_IND_DD,   /* (dd)                       */
@@ -181,15 +182,18 @@ static const struct opcode opcodes[] = {
     {"SBC", F_ABS, 0x9D, -1},
     {"SBC", F_IND_BC, 0x9E, -1},
     {"DEC", F_A, 0x9F, -1},
+    {"LDA", F_P, 0xA0, -1},
     {"LSR", F_A, 0xA1, -1},
     {"LSR", F_B, 0xA2, -1},
     {"LSR", F_C, 0xA3, -1},
+    {"JPVS", F_REL, 0xA4, -1},
     {"LSR", F_ABS, 0xA5, -1},
     {"LSR", F_IND_BC, 0xA6, -1},
     {"DEC", F_B, 0xA7, -1},
     {"ROR", F_A, 0xA9, -1},
     {"ROR", F_B, 0xAA, -1},
     {"ROR", F_C, 0xAB, -1},
+    {"JPVC", F_REL, 0xAC, -1},
     {"ROR", F_ABS, 0xAD, -1},
     {"ROR", F_IND_BC, 0xAE, -1},
     {"DEC", F_C, 0xAF, -1},
@@ -1143,6 +1147,7 @@ static void instruction(const char *p)
     else if (operand_is(operand, "a")) form = F_A;
     else if (operand_is(operand, "b")) form = F_B;
     else if (operand_is(operand, "c")) form = F_C;
+    else if (operand_is(operand, "p")) form = F_P;
     else if (operand_is(operand, "bc")) form = F_BC;
     else if (operand_is(operand, "dd")) form = F_DD;
     else if (operand_is(operand, "ee")) form = F_EE;

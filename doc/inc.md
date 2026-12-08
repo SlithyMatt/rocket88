@@ -4,7 +4,7 @@
 ## Behavior
 Adds one to the value in a register or in memory. Increments are always binary, even when the Decimal flag is set.
 
-For the 8-bit forms (A, B, C, and memory at BC), the carry flag is set when the value wraps around from $FF to $00, and S and Z are set from the new value. For the 16-bit forms (BC, DD and EE), only the Zero flag is affected, being set when the value wraps around from $FFFF to $0000.
+For the 8-bit forms (A, B, C, and memory at BC), the carry flag is set when the value wraps around from $FF to $00, the overflow flag is set when it goes from $7F (127) to $80 (-128), and S and Z are set from the new value. For the 16-bit forms (BC, DD and EE), only the Zero flag is affected, being set when the value wraps around from $FFFF to $0000.
 
 ## Addressing Modes
 | Mode        | Opcode (hex) | Cycles |
@@ -25,6 +25,7 @@ For A, B, C and (BC):
 S is set when the new value is negative (i.e. bit 7 is set)
 Z is set when the new value is zero
 C is set when the value wrapped around from $FF
+V is set when the value went from $7F to $80
 Other flags unaffected
 
 For BC, DD and EE:

@@ -484,6 +484,7 @@ def test_showcase():
         34: 0x5A, 35: 0xA5, 36: 0xFF, 37: 0xFE,
         38: 4,
         39: (0x12F0 * 2 + 0x0F25 - 0x25) & 0xFF, 40: (0x12F0 * 2 + 0x0F25 - 0x25) >> 8,
+        41: 127, 42: 0x02, 43: 1, 44: 0, 45: 1,
     }
     for i, b in enumerate(bits):
         expected[11 + i] = b

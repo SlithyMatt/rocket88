@@ -42,6 +42,8 @@
 * [JMPN](jmp.md#jmpn)
 * [JPNC](jmp.md#jpnc)
 * [JMPC](jmp.md#jmpc)
+* [JPVS](jmp.md#jpvs)
+* [JPVC](jmp.md#jpvc)
 
 ## Subroutine
 * [JSR](jsr.md#jsr)

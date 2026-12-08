@@ -27,6 +27,7 @@
 //   z16En   - Z from the 16-bit ALU result
 //   cOutEn  - C from the ALU carry/borrow out (inverted when cInv is set, so
 //             compares set C when the register is >= the operand)
+//   vOutEn  - V from the ALU overflow out (8-bit add, subtract and compare)
 //   flagSel - set/clear C, D, I or K directly
 // To set flags from a value straight off the bus (a load from memory), the
 // microcode passes it through the ALU with aluOp=pass and rightSel=1.
@@ -62,6 +63,7 @@ module r88_decoder (
 	output		carryIn,				// carry flag (for P)
 	output		aluCarryIn,			// carry into the ALU
 	input    	carryOut,
+	input			overflowOut,
 	input			aluSign,
 	input			aluZero,
 	input			aluZero16,
@@ -76,6 +78,7 @@ module r88_decoder (
 	output		zeroFlag,
 	output reg	rightSel,
 	output		breakFlag,
+	output		overflowFlag,
 	output		irqEn,
 	output reg	aluResult,
 	output reg	loadResult,
@@ -159,6 +162,11 @@ localparam VEC_IRQ   = 8'hFA;
 localparam VEC_NMI   = 8'hFC;
 localparam VEC_RESET = 8'hFE;
 
+// Opcodes added in the spare NOP slots of row Ax
+localparam OP_LDA_P = 8'hA0;
+localparam OP_JPVS = 8'hA4;
+localparam OP_JPVC = 8'hAC;
+
 // Opcodes with dedicated microcode used by the sequencer
 localparam OP_BRK = 8'hF5;
 localparam OP_RST = 8'hF6;
@@ -183,11 +191,13 @@ reg r_zeroFlag = 1'b1;
 reg r_breakFlag = 1'b0;
 reg r_irqEn = 1'b1;
 reg r_decMode = 1'b0;
+reg r_overflowFlag = 1'b0;
 
 assign carryIn = r_carryFlag;
 assign signFlag = r_signFlag;
 assign zeroFlag = r_zeroFlag;
 assign breakFlag = r_breakFlag;
+assign overflowFlag = r_overflowFlag;
 assign irqEn = r_irqEn;
 
 assign decMode = r_decMode;
@@ -203,6 +213,7 @@ reg szOutEn;					// latch S/Z from 8-bit ALU result at end of step
 reg z16En;						// latch Z from 16-bit ALU result at end of step
 reg cOutEn;						// latch C from ALU carry out at end of step
 reg cInv;						// invert carry out when latching (compares)
+reg vOutEn;						// latch V from ALU overflow out at end of step
 reg forceCin;					// force ALU carry in to 1 (increment/decrement)
 reg decEn;						// allow decimal mode in the ALU
 reg [2:0] flagSel;			// flag to set/clear at end of step
@@ -238,14 +249,13 @@ wire isNop0 =
 	((op_hi == 4'h0) && (op_mode != MODE_IMM) && (op_mode != MODE_ABS)) ||
 	((r_opcode[7:6] == 2'b01) && ((op_mode == 3'd1) || (op_mode == 3'd2) ||
 	                              (op_mode == 3'd3) || (op_mode == 3'd7))) ||
-	(r_opcode == 8'hA0) || (r_opcode == 8'hA8) ||
+	(r_opcode == 8'hA8) ||
 	(r_opcode == 8'hB0) || (r_opcode == 8'hB8) ||
 	(r_opcode == 8'hFF);
 
 // NOPs that fetch and ignore a one-byte operand
 wire isNop1 =
 	((op_hi == 4'h0) && (op_mode == MODE_IMM)) ||
-	(r_opcode == 8'hA4) || (r_opcode == 8'hAC) ||
 	(r_opcode == 8'hB4) || (r_opcode == 8'hBC);
 
 // NOPs that fetch and ignore a two-byte operand
@@ -389,7 +399,7 @@ task incDec8(input sub, input [1:0] opd);
 				aluOp = sub ? ALU_SUB : ALU_ADD;
 				regLeftSel = {1'b0, opd}; regRightSel = OPD_ZERO;
 				carryInEn = 1'b1; forceCin = 1'b1;
-				aluResult = 1'b1; szOutEn = 1'b1; cOutEn = 1'b1;
+				aluResult = 1'b1; szOutEn = 1'b1; cOutEn = 1'b1; vOutEn = 1'b1;
 				regSel = {2'b00, opd - 2'd1}; regWrite = 1'b1;
 			end
 			default: lastStep = 1'b1;
@@ -410,6 +420,30 @@ task incDec16(input sub, input [2:0] left, input [3:0] lowSel);
 			end
 			default: lastStep = 1'b1;
 		endcase
+	end
+endtask
+
+// Relative jump (JMPR, JPNZ, JMPP, JPNC, JPVS, JPVC): the operand is a signed
+// offset from the address after it
+task relJump(input taken);
+	begin
+		if (!taken) begin
+			if (ex == 4'd0) incPC = 1'b1; // skip offset
+			else lastStep = 1'b1;
+		end
+		else begin
+			case (ex)
+				4'd0: begin // target = PC + 1 + offset
+					readMem = 1'b1; rightSel = 1'b1;
+					aluOp = ALU_ADD; regLeft16 = 1'b1; regLeftSel = LEFT16_PC;
+					carryInEn = 1'b1; forceCin = 1'b1;
+				end
+				default: begin // PC = target
+					regLeft16 = 1'b1; writeLatched(REG_PCL);
+					lastStep = 1'b1;
+				end
+			endcase
+		end
 	end
 endtask
 
@@ -472,6 +506,7 @@ always @(*) begin
 	z16En = 1'b0;
 	cOutEn = 1'b0;
 	cInv = 1'b0;
+	vOutEn = 1'b0;
 	forceCin = 1'b0;
 	decEn = 1'b0;
 	flagSel = FLAG_NONE;
@@ -581,7 +616,7 @@ always @(*) begin
 							// ALU reads the operand straight off the bus, so it must not drive it
 							readMem = 1'b1;
 							aluOp = ALU_SUB; regLeftSel = {1'b0, op_reg}; rightSel = 1'b1;
-							szOutEn = 1'b1; cOutEn = 1'b1; cInv = 1'b1;
+							szOutEn = 1'b1; cOutEn = 1'b1; cInv = 1'b1; vOutEn = 1'b1;
 						end
 						default: begin incPC = 1'b1; lastStep = 1'b1; end
 					endcase
@@ -603,7 +638,7 @@ always @(*) begin
 					default: case (ex) // CPxZ, CPx A/B/C
 						4'd0: begin
 							aluOp = ALU_SUB; regLeftSel = {1'b0, op_reg}; regRightSel = op_mode[1:0];
-							aluResult = 1'b1; szOutEn = 1'b1; cOutEn = 1'b1; cInv = 1'b1;
+							aluResult = 1'b1; szOutEn = 1'b1; cOutEn = 1'b1; cInv = 1'b1; vOutEn = 1'b1;
 						end
 						default: lastStep = 1'b1;
 					endcase
@@ -650,23 +685,7 @@ always @(*) begin
 				end
 
 				MODE_IMM: begin // JMPR/JPNZ/JMPP/JPNC, JSRR/JSNZ/JSRP/JSNC
-					if (!jmpTaken) begin
-						if (ex == 4'd0) incPC = 1'b1; // skip offset
-						else lastStep = 1'b1;
-					end
-					else if (!op_opt) begin
-						case (ex)
-							4'd0: begin // target = PC + 1 + offset
-								readMem = 1'b1; rightSel = 1'b1;
-								aluOp = ALU_ADD; regLeft16 = 1'b1; regLeftSel = LEFT16_PC;
-								carryInEn = 1'b1; forceCin = 1'b1;
-							end
-							default: begin // PC = target
-								regLeft16 = 1'b1; writeLatched(REG_PCL);
-								lastStep = 1'b1;
-							end
-						endcase
-					end
+					if (!jmpTaken || !op_opt) relJump(jmpTaken);
 					else begin
 						case (ex)
 							4'd0: begin // target = PC + 1 + offset; PC = return address
@@ -771,6 +790,7 @@ always @(*) begin
 						regRightSel = op_mode[1:0];
 						aluResult = 1'b1; szOutEn = 1'b1;
 						cOutEn = (op_hi == 4'h8) || (op_hi == 4'h9);
+						vOutEn = cOutEn;
 						regSel = REG_A; regWrite = 1'b1;
 					end
 					else lastStep = 1'b1;
@@ -781,6 +801,7 @@ always @(*) begin
 						memSrc(op_mode);
 						szOutEn = 1'b1;
 						cOutEn = (op_hi == 4'h8) || (op_hi == 4'h9);
+						vOutEn = cOutEn;
 					end
 					else begin
 						writeLatched(REG_A);
@@ -791,17 +812,33 @@ always @(*) begin
 		end
 
 		// -------------------------------------------------------------------
-		// Ax-Bx: shifts and rotates; x7/xF are other math
+		// Ax-Bx: shifts and rotates; x7/xF are other math; A0, A4 and AC are
+		// LDA P, JPVS and JPVC
 		// -------------------------------------------------------------------
 		4'hA, 4'hB: begin
-			if (op_mode == MODE_STK) begin
+			if (r_opcode == OP_LDA_P) begin
+				// Read P through the ALU, then write it to A. No flags change.
+				case (ex)
+					4'd0: begin
+						regSel = REG_P; regRead = 1'b1;
+						aluOp = ALU_PASS; rightSel = 1'b1;
+					end
+					default: begin
+						writeLatched(REG_A);
+						lastStep = 1'b1;
+					end
+				endcase
+			end
+			else if (r_opcode == OP_JPVS) relJump(r_overflowFlag);
+			else if (r_opcode == OP_JPVC) relJump(~r_overflowFlag);
+			else if (op_mode == MODE_STK) begin
 				case (r_opcode)
 					8'hA7: incDec8(1'b1, OPD_B); // DEC B
 					8'hAF: incDec8(1'b1, OPD_C); // DEC C
 					8'hB7: begin // NEG: A = 0 - A
 						if (ex == 4'd0) begin
 							aluOp = ALU_SUB; regLeftSel = {1'b0, OPD_ZERO}; regRightSel = OPD_A;
-							aluResult = 1'b1; szOutEn = 1'b1; cOutEn = 1'b1;
+							aluResult = 1'b1; szOutEn = 1'b1; cOutEn = 1'b1; vOutEn = 1'b1;
 							regSel = REG_A; regWrite = 1'b1;
 						end
 						else lastStep = 1'b1;
@@ -811,7 +848,7 @@ always @(*) begin
 							memSrc(MODE_IND);
 							aluOp = ALU_ADD; regLeftSel = {1'b0, OPD_ZERO};
 							carryInEn = 1'b1; forceCin = 1'b1;
-							szOutEn = 1'b1; cOutEn = 1'b1;
+							szOutEn = 1'b1; cOutEn = 1'b1; vOutEn = 1'b1;
 						end
 						else begin
 							memDst(MODE_IND);
@@ -981,6 +1018,7 @@ always @(posedge sysClock) begin
 		end
 		if (z16En) r_zeroFlag <= aluZero16;
 		if (cOutEn) r_carryFlag <= cInv ? ~carryOut : carryOut;
+		if (vOutEn) r_overflowFlag <= overflowOut;
 
 		case (flagSel)
 			FLAG_C:   r_carryFlag <= flagVal;
@@ -990,7 +1028,7 @@ always @(posedge sysClock) begin
 			default: ; // none
 		endcase
 
-		// Writing P (PLP, RTI) loads the flags from the bus: S Z C I D K - -
+		// Writing P (PLP, RTI) loads the flags from the bus: S Z C I D K V -
 		if (regWrite && (regSel == REG_P)) begin
 			r_signFlag <= intD[7];
 			r_zeroFlag <= intD[6];
@@ -998,6 +1036,7 @@ always @(posedge sysClock) begin
 			r_irqEn <= ~intD[4];
 			r_decMode <= intD[3];
 			r_breakFlag <= intD[2];
+			r_overflowFlag <= intD[1];
 		end
 	end
 end

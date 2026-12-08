@@ -23,7 +23,7 @@ wire regLeft16;
 wire [1:0] regAddrSel;
 wire carryIn, aluCarryIn, invOut, decMode, aluDecMode, carryInEn;
 wire [3:0] regSel;
-wire regWrite, regRead, signFlag, zeroFlag, rightSel, breakFlag, irqEn;
+wire regWrite, regRead, signFlag, zeroFlag, rightSel, breakFlag, overflowFlag, irqEn;
 wire aluResult, loadResult, incPC, pcLoadMC, incSP, decSP;
 wire [1:0] regExchange;
 
@@ -51,6 +51,7 @@ r88_decoder dec (
 	.carryIn(carryIn),
 	.aluCarryIn(aluCarryIn),
 	.carryOut(1'b0),
+	.overflowOut(1'b0),
 	.aluSign(1'b0),
 	.aluZero(1'b0),
 	.aluZero16(1'b0),
@@ -65,6 +66,7 @@ r88_decoder dec (
 	.zeroFlag(zeroFlag),
 	.rightSel(rightSel),
 	.breakFlag(breakFlag),
+	.overflowFlag(overflowFlag),
 	.irqEn(irqEn),
 	.aluResult(aluResult),
 	.loadResult(loadResult),
@@ -102,7 +104,7 @@ task row(input [8*8-1:0] group, input [8*10-1:0] variant, input isInit);
 			cinStr = "0"; decStr = "0"; kStr = "0"; ienStr = "1"; setCStr = "0"; setDStr = "0";
 		end
 		else if (dec.r_step == 0) kStr = "0";		// every opcode fetch clears K
-		$display("%0s\t%0s\t%0d%0s\t%0s\t%b\t%b\t%b\t%b\t%b\t%0d\t%0d\t%0d\t%b\t%0d\t%0s\t%b\t%0s\t%b\t%0d\t%b\t%b\t%b\t%b\t%b\t%b\t%b\t%0s\t%0s\t%b\t%b\t%b\t%b\t%b\t%0d\t%b\t%b\t%b\t%0s\t%0s\t%b",
+		$display("%0s\t%0s\t%0d%0s\t%0s\t%b\t%b\t%b\t%b\t%b\t%0d\t%0d\t%0d\t%b\t%0d\t%0s\t%b\t%0s\t%b\t%0d\t%b\t%b\t%b\t%b\t%b\t%b\t%b\t%0s\t%0s\t%b\t%b\t%b\t%b\t%b\t%0d\t%b\t%b\t%b\t%0s\t%0s\t%b\t%b",
 			group, variant,
 			(dec.r_step >> 1) + 1, dec.r_step[0] ? "p" : "n",
 			intDStr, readMem, writeMem, mc_use_regAddr, mc_write_low, mc_write_high,
@@ -111,7 +113,7 @@ task row(input [8*8-1:0] group, input [8*10-1:0] variant, input isInit);
 			regSel, regWrite, regRead, dec.szOutEn, rightSel, incPC, aluResult, loadResult,
 			kStr, ienStr,
 			mc_write_full, mc_inc, pcLoadMC, incSP, decSP, regExchange,
-			dec.z16En, dec.cOutEn, dec.cInv, setCStr, setDStr, dec.stall);
+			dec.z16En, dec.cOutEn, dec.cInv, setCStr, setDStr, dec.stall, dec.vOutEn);
 	end
 endtask
 
@@ -139,12 +141,13 @@ task sequence(input [8*8-1:0] group, input [8*10-1:0] variant, input [7:0] op, i
 	end
 endtask
 
-// Set the flag a conditional jump on row 5x/6x/7x tests
+// Set the flag a conditional jump on row 5x/6x/7x tests (Ax: JPVS/JPVC test V)
 task jumpFlag(input [3:0] hi, input value);
 	begin
 		dec.r_zeroFlag = (hi == 4'h5) ? value : 1'b0;
 		dec.r_signFlag = (hi == 4'h6) ? value : 1'b0;
 		dec.r_carryFlag = (hi == 4'h7) ? value : 1'b0;
+		dec.r_overflowFlag = (hi == 4'hA) ? value : 1'b0;
 	end
 endtask
 
@@ -155,7 +158,7 @@ reg isNN;
 reg isCond;
 
 initial begin
-	$display("group\tvariant\tStep\tintD\treadMem\twriteMem\tmc_use_regAddr\tmc_write_low\tmc_write_high\taluOp\tregRightSel\tregLeftSel\tregLeft16\tregAddrSel\tcarryIn\tinvOut\tdecMode\tcarryInEn\tregSel\tregWrite\tregRead\tszOutEn\trightSel\tincPC\taluResult\tloadResult\tbreakFlag\tirqEn\tmc_write_full\tmc_inc\tpcLoadMC\tincSP\tdecSP\tregExchange\tz16En\tcOutEn\tcInv\tsetCarry\tsetDecimal\tstall");
+	$display("group\tvariant\tStep\tintD\treadMem\twriteMem\tmc_use_regAddr\tmc_write_low\tmc_write_high\taluOp\tregRightSel\tregLeftSel\tregLeft16\tregAddrSel\tcarryIn\tinvOut\tdecMode\tcarryInEn\tregSel\tregWrite\tregRead\tszOutEn\trightSel\tincPC\taluResult\tloadResult\tbreakFlag\tirqEn\tmc_write_full\tmc_inc\tpcLoadMC\tincSP\tdecSP\tregExchange\tz16En\tcOutEn\tcInv\tsetCarry\tsetDecimal\tstall\tvOutEn");
 
 	dec.r_zeroFlag = 1'b0;
 	dec.r_signFlag = 1'b0;
@@ -181,6 +184,14 @@ initial begin
 			sequence(g, "taken", o, isNN ? 4'd6 : 4'd2, 1'b0, 8'hFA);
 			jumpFlag(o[7:4], o[2:0] == 3'd4);
 			sequence(g, "not taken", o, isNN ? 4'd6 : 4'd2, 1'b0, 8'hFA);
+			jumpFlag(4'h0, 1'b0);
+		end
+		else if ((o == 8'hA4) || (o == 8'hAC)) begin
+			// JPVS jumps when V is set, JPVC when it is clear
+			jumpFlag(4'hA, o == 8'hA4);
+			sequence(g, "taken", o, 4'd2, 1'b0, 8'hFA);
+			jumpFlag(4'hA, o != 8'hA4);
+			sequence(g, "not taken", o, 4'd2, 1'b0, 8'hFA);
 			jumpFlag(4'h0, 1'b0);
 		end
 		else sequence(g, "-", o, isNN ? 4'd6 : 4'd2, 1'b0, 8'hFA);

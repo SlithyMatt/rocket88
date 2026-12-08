@@ -77,7 +77,8 @@ def mnemonics():
               0xF0: "SEI", 0xF1: "CLI", 0xF2: "RTS", 0xF3: "RTI", 0xF4: "HLT",
               0xF5: "BRK", 0xF6: "RST / RESET pin", 0xF7: "LDS NN", 0xF8: "LDS BC",
               0xF9: "LDS (BC)", 0xFA: "LBCS", 0xFB: "CLC", 0xFC: "SEC",
-              0xFD: "INC BC", 0xFE: "DEC BC"})
+              0xFD: "INC BC", 0xFE: "DEC BC",
+              0xA0: "LDA P", 0xA4: "JPVS label", 0xAC: "JPVC label"})
     return m
 
 
@@ -90,6 +91,7 @@ LEGEND = [
     "breakFlag, irqEn, setCarry, setDecimal: value written to that flag at end of step (X unchanged). Init shows power-on values. 1n of every fetch clears K.",
     "regLeftSel with regLeft16: 0 DD, 1 EE, 2 PC, 3 SP, 4 BC. regSel: 0 A, 1 B, 2 C, 3 DDL, 4 DDH, 5 EEL, 6 EEH, 7 PCL, 8 PCH, 9 SPL, 10 SPH, 11 P.",
     "regExchange: 1 BC<->DD, 2 BC<->EE. z16En: Z from 16-bit result. cOutEn/cInv: C from ALU carry (inverted for compares). stall: hold step (HLT).",
+    "vOutEn: V from the ALU overflow (8-bit add, subtract and compare).",
 ]
 
 

@@ -7,13 +7,14 @@ Compares the value in the A register with the value referenced by the operand, b
 * Z is set when the values are equal.
 * C is set when A is greater than or equal to the operand, as unsigned values (that is, when no borrow is required). Note that this is the opposite sense from [SUB](sub.md#sub-subz), which sets carry when a borrow is required.
 * S is set to bit 7 of the difference. This is the same as "A is less than the operand" only when the values are no more than 127 apart, so use C for unsigned comparisons.
+* V is set when the difference overflows as a signed value. For signed comparisons, A is less than the operand when S and V are different, and greater than or equal when they are the same.
 
 Assemblers should support two different mnemonics for the Zero mode opcode:
 ```
 cpaz
 cpa #0
 ```
-CPAZ sets S and Z from the value in A, and always sets the carry flag.
+CPAZ sets S and Z from the value in A, always sets the carry flag, and clears the overflow flag.
 
 ## Addressing Modes
 | Mode        | Opcode (hex) | Cycles |
@@ -31,6 +32,7 @@ None
 S is set when bit 7 of A minus the operand is set
 Z is set when A is equal to the operand
 C is set when A is greater than or equal to the operand
+V is set when A minus the operand overflows as a signed value
 Other flags unaffected
 
 ## Stack Effects
@@ -43,6 +45,22 @@ cpa #$42    ; Z = 1, carry = 1
 cpa #$50    ; Z = 0, carry = 0, S = 1
 ldb #$10    ; B = $10
 cpa b       ; Z = 0, carry = 1, S = 0
+```
+
+Comparing signed values: $50 is 80 and $B0 is -80, so A is greater, even though the difference ($A0) is negative. S and V are the same, which means A is greater than or equal to the operand.
+```
+ldbz        ; B = $00
+lda #$50    ; A = 80
+cpa #$B0    ; S = 1, V = 1, carry = 0
+jpvs overflow
+jmpn less   ; no overflow: S = 1 means less
+jmpr greater_or_equal
+overflow:
+jmpn greater_or_equal ; overflow: S = 1 means greater or equal
+less:
+ldb #$EE    ; skipped
+greater_or_equal:
+ldc #1      ; B = $00
 ```
 
 # CPB, CPBZ

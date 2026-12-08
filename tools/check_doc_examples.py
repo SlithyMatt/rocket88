@@ -7,12 +7,12 @@ checked against the state right after that line's instruction completes
 (the first time it runs). Comment terms that aren't `name = number` are just
 commentary and are ignored.
 
-Checkable names: A, B, C, BC, DD, EE, SP, S, Z, carry, D, I, and (address).
+Checkable names: A, B, C, BC, DD, EE, SP, S, Z, carry, D, I, V, and (address).
 Numbers: $hex, %binary or decimal.
 
 Assembler syntax: one instruction per line, `label:` on its own line,
 `.org address`, `.addr value` (16-bit little-endian), `.byte values`.
-Operands: a, b, c, bc, dd, ee, (bc), (dd), #value, value or label;
+Operands: a, b, c, p, bc, dd, ee, (bc), (dd), #value, value or label;
 label.low / label.high take one byte of a label. `lda #0` and similar
 assemble to the Zero mode opcode. Execution stops when it reaches the end of
 the first section (the code before the first .org), or after a timeout, which
@@ -44,7 +44,7 @@ START = 0x0200
 
 
 def opcode_table():
-    """{(mnemonic, form): opcode} where form is '', A, B, C, BC, DD, EE,
+    """{(mnemonic, form): opcode} where form is '', A, B, C, P, BC, DD, EE,
     (BC), (DD), #N, NN or REL."""
     table = {}
     for op, name in mnemonics().items():
@@ -108,7 +108,7 @@ def classify(mnem, operand, labels, final):
     """Return (opcode, operand bytes) for one instruction."""
     op_text = operand.strip()
     low = op_text.lower()
-    if low in ("", "a", "b", "c", "bc", "dd", "ee", "(bc)", "(dd)"):
+    if low in ("", "a", "b", "c", "p", "bc", "dd", "ee", "(bc)", "(dd)"):
         form = low.upper()
         if (mnem, form) not in OPCODES:
             raise AsmError("no %s %s" % (mnem, op_text))
@@ -187,7 +187,8 @@ def assemble(lines):
 
 
 CHECK = re.compile(r"^\s*(\(\s*[^)]+\)|[A-Za-z]+)\s*=\s*([$%]?[0-9A-Fa-f]+)\s*$")
-REGS = {"a": 1, "b": 2, "c": 3, "dd": 4, "ee": 5, "sp": 6, "s": 7, "z": 8, "carry": 9, "d": 10, "i": 11}
+REGS = {"a": 1, "b": 2, "c": 3, "dd": 4, "ee": 5, "sp": 6, "s": 7, "z": 8, "carry": 9, "d": 10, "i": 11,
+        "v": 12}
 
 
 def checks_for(comment):
@@ -238,7 +239,7 @@ def check_block(lines, workdir, first_line):
         if parts[0] == "W":
             memory[int(parts[1], 16)] = int(parts[2], 16)
         elif parts[0] == "F":
-            state = [int(x, 16) for x in parts[1:13]]
+            state = [int(x, 16) for x in parts[1:14]]
             if prev in pending:
                 for i, cs in pending.pop(prev):
                     for key, addr, value, text in cs:
@@ -283,7 +284,12 @@ def cycle_rows():
 
 
 def flag_setup(op, taken):
-    """Instructions that make a conditional jump on row 5x/6x/7x go the given way."""
+    """Instructions that make a conditional jump on row 5x/6x/7x, or JPVS/JPVC,
+    go the given way."""
+    if op in (0xA4, 0xAC):
+        want_set = taken if op == 0xA4 else not taken
+        # $7F + 1 overflows; 1 + 1 doesn't
+        return ["lda #$7F", "add #1"] if want_set else ["lda #1", "add #1"]
     hi, mode = op >> 4, op & 7
     if hi not in (5, 6, 7) or mode not in (4, 5, 6):
         return []
@@ -314,7 +320,7 @@ def time_opcode(op, taken, workdir):
         parts = entry.split()
         if parts[0] != "F":
             continue
-        pc, clock = int(parts[1], 16), int(parts[13])
+        pc, clock = int(parts[1], 16), int(parts[14])
         if start is not None:
             return (clock - start) / 2.0
         if pc == test_addr:

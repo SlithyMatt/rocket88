@@ -18,6 +18,11 @@
 // subtraction, carry in and carry out are a borrow (SBC computes L - R - C).
 // In 16-bit mode, the 8-bit right operand is sign-extended so it can be used
 // as a relative offset.
+//
+// Overflow (V): set by an 8-bit binary add or subtract when the result's sign
+// is wrong for two's complement: adding two values of the same sign gives the
+// other sign, or subtracting a value of the other sign from L changes L's
+// sign. It is cleared in decimal mode and by every other operation.
 
 module r88_alu(
  	input sysClock,
@@ -31,6 +36,7 @@ module r88_alu(
 	input [2:0] aluOp,
 	input carryIn,
 	output carryOut,
+	output overflowOut,		// two's complement overflow of an 8-bit add/subtract
 	output signOut,			// sign of (possibly latched) 8-bit result
 	output zeroOut,			// zero of (possibly latched) 8-bit result
 	output zero16Out,			// zero of (possibly latched) 16-bit result
@@ -59,6 +65,7 @@ wire w_cin = carryInEn & carryIn;
 reg [7:0] c_low;
 reg [7:0] c_high;
 reg c_carry;
+reg c_overflow;
 
 // Scratch for arithmetic
 reg [16:0] t_sum16;
@@ -72,6 +79,7 @@ always @(*) begin
 	c_low = 8'h00;
 	c_high = 8'h00;
 	c_carry = carryIn;		// unchanged unless operation produces a carry
+	c_overflow = 1'b0;
 	t_sum16 = 17'h0;
 	t_sum8 = 9'h0;
 	t_lo = 5'h0;
@@ -107,6 +115,7 @@ always @(*) begin
 				t_sum8 = {1'b0, regLeft[7:0]} + {1'b0, w_right} + {8'h00, w_cin};
 				c_low = t_sum8[7:0];
 				c_carry = t_sum8[8];
+				c_overflow = (regLeft[7] == w_right[7]) && (c_low[7] != regLeft[7]);
 			end
 		end
 		ALU_SUB: begin
@@ -130,6 +139,7 @@ always @(*) begin
 				t_sum8 = {1'b0, regLeft[7:0]} - {1'b0, w_right} - {8'h00, w_cin};
 				c_low = t_sum8[7:0];
 				c_carry = t_sum8[8];
+				c_overflow = (regLeft[7] != w_right[7]) && (c_low[7] != regLeft[7]);
 			end
 		end
 		ALU_OR:  c_low = regLeft[7:0] | w_right;
@@ -144,6 +154,7 @@ wire [7:0] w_result = invOut ? ~c_low : c_low;
 reg [7:0] r_low = 8'h00;
 reg [7:0] r_high = 8'h00;
 reg r_carry = 1'b0;
+reg r_overflow = 1'b0;
 
 always @(posedge sysClock) begin
 	if (clkEn) begin
@@ -151,6 +162,7 @@ always @(posedge sysClock) begin
 			r_low <= w_result;
 			r_high <= c_high;
 			r_carry <= c_carry;
+			r_overflow <= c_overflow;
 		end
 	end
 end
@@ -160,6 +172,7 @@ wire [7:0] w_out = loadResult ? r_low : w_result;
 assign aluOut = w_out;
 assign highOut = loadResult ? r_high : c_high;
 assign carryOut = loadResult ? r_carry : c_carry;
+assign overflowOut = loadResult ? r_overflow : c_overflow;
 assign signOut = w_out[7];
 assign zeroOut = (w_out == 8'h00);
 assign zero16Out = (w_out == 8'h00) && (highOut == 8'h00);

@@ -72,11 +72,13 @@ plb         ; BC = $1234, SP = $1000
 "PusH P"
 
 ## Behavior
-Pushes the processor status register (P) onto the stack, in the same way as [PHA](#pha). The flags are arranged in the byte as follows, with bits 1 and 0 always pushed as zero.
+Pushes the processor status register (P) onto the stack, in the same way as [PHA](#pha). The flags are arranged in the byte as follows, with bit 0 always pushed as zero.
 
 | Bit:   | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
 |--------|---|---|---|---|---|---|---|---|
-| Flag:  | S | Z | C | I | D | K | 0 | 0 |
+| Flag:  | S | Z | C | I | D | K | V | 0 |
+
+[LDA P](ldx.md#lda-ldaz) copies P into A in the same layout, without using the stack.
 
 ## Addressing Modes
 | Mode    | Opcode (hex) | Cycles |

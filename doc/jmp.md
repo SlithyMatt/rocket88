@@ -196,3 +196,47 @@ ldb #$EE    ; skipped
 overflow:
 ldc #1      ; B = $00
 ```
+
+# JPVS
+"JumP if oVerflow Set"
+
+## Behavior
+Same as [JMPR](#jmpr), but only jumps if the overflow flag (V) is set. Otherwise, execution continues with the next instruction. After an addition or subtraction, this jumps if the result didn't fit in a signed byte.
+
+## Addressing Modes
+| Mode     | Opcode (hex) | Cycles |
+|----------|--------------|--------|
+| Relative | A4           | 2      |
+
+## Example
+```
+ldbz        ; B = $00
+lda #$70    ; 112
+add #$20    ; A = $90, V = 1, since 112 + 32 is over 127
+jpvs overflow
+ldb #$EE    ; skipped
+overflow:
+ldc #1      ; B = $00
+```
+
+# JPVC
+"JumP if oVerflow Clear"
+
+## Behavior
+Same as [JMPR](#jmpr), but only jumps if the overflow flag (V) is clear. Otherwise, execution continues with the next instruction. After an addition or subtraction, this jumps if the result fit in a signed byte.
+
+## Addressing Modes
+| Mode     | Opcode (hex) | Cycles |
+|----------|--------------|--------|
+| Relative | AC           | 2      |
+
+## Example
+```
+ldbz        ; B = $00
+lda #$F0    ; -16
+add #$F0    ; A = $E0, carry = 1, V = 0, since -16 + -16 = -32
+jpvc no_overflow
+ldb #$EE    ; skipped
+no_overflow:
+ldc #1      ; B = $00
+```

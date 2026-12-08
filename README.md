@@ -229,17 +229,17 @@ The mnemonic for this mode is to have SP in parenteses, but some instructions (l
 
 ### Status Flags
 
-The processor status register, or P for short, contains the status flags that can be affected by the outcomes of certain instructions, and further affect the behavior of the next instruction. While P can be treated as an 8-bit register just like A, B or C, it actually has only six bits, one for each flag. The lower two bits of P do not correspond to any actual flag, so their value is undefined and should be ignored. The upper 6 bits are defined as follows.
+The processor status register, or P for short, contains the status flags that can be affected by the outcomes of certain instructions, and further affect the behavior of the next instruction. While P can be treated as an 8-bit register just like A, B or C, it actually has only seven bits, one for each flag. The lowest bit of P does not correspond to any actual flag, so its value is undefined and should be ignored. The upper 7 bits are defined as follows.
 
 | Bit:   | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
 |--------|---|---|---|---|---|---|---|---|
-| Flag:  | S | Z | C | I | D | K | - | - |
+| Flag:  | S | Z | C | I | D | K | V | - |
 
-The letters used for each flag are not directly part of the assembly language mnemonics, but are mainly used for the sake of documentation.
+The letters used for each flag are not directly part of the assembly language mnemonics, but are mainly used for the sake of documentation. [LDA P](doc/ldx.md#lda-ldaz) copies P into A, and [PHP](doc/phx.md#php) and [PLP](doc/plx.md#plp) push and pull it.
 
 #### Sign (S)
 
-The Sign flag is set when the resulting value is negative, effectively being the same as bit 7. In the case of comparison instructions, S is bit 7 of the difference (the base register minus the operand value), which is not the same as "less than" when the values are more than 127 apart. For an unsigned comparison, use the Carry flag instead.
+The Sign flag is set when the resulting value is negative, effectively being the same as bit 7. In the case of comparison instructions, S is bit 7 of the difference (the base register minus the operand value), which is not the same as "less than" when the values are more than 127 apart. For an unsigned comparison, use the Carry flag instead. For a signed comparison, the register is less than the operand when S and the Overflow flag (V) are different.
 
 #### Zero (Z)
 
@@ -261,6 +261,12 @@ When the Decimal flag is set, addition and subtraction instructions (ADD, ADC, S
 
 The break bit is set when the break instruction is executed, can be pulled from the stack along with the rest of the P register, but is cleared by any other instruction. This is mainly read from the stack to determine whether the IRQ routine was triggered by a hardware interrupt or a software-induced break.
 
+#### Overflow (V)
+
+The overflow flag is set when the result of a binary addition or subtraction doesn't fit in a signed byte (-128 to 127), so its sign bit is wrong: adding two values of the same sign gives a result of the other sign, or subtracting a value of the other sign changes the sign of the register. Where the carry flag reports overflow for unsigned values, V reports it for signed (two's complement) values.
+
+V is set or cleared by [ADD](doc/add.md#add-addz), [ADC](doc/add.md#adc-adcz), [SUB](doc/sub.md#sub-subz), [SBC](doc/sub.md#sbc-sbcz), the compare instructions ([CPA](doc/cpx.md#cpa-cpaz), etc.), the 8-bit [INC](doc/inc.md) and [DEC](doc/dec.md), and [NEG](doc/neg.md). It is cleared by addition and subtraction in decimal mode, since BCD values are unsigned. Other instructions, including the 16-bit increments and decrements, leave it unchanged. [ADDZ](doc/add.md#add-addz) is a quick way to clear it. [JPVS](doc/jmp.md#jpvs) and [JPVC](doc/jmp.md#jpvc) jump on it.
+
 ### Opcode Table
 
 This table shows which opcodes are documented instructions, and links to the entry for that instruction in the [Instruction Set Reference](doc/instructions.md).
@@ -277,7 +283,7 @@ This table shows which opcodes are documented instructions, and links to the ent
 | **7x** | [INC EE](doc/inc.md) | <a href="#note-a">NOP<sup>[a]</sup></a> | <a href="#note-a">NOP<sup>[a]</sup></a> | <a href="#note-a">NOP<sup>[a]</sup></a> | [JPNC label](doc/jmp.md#jpnc) | [JMPC NN](doc/jmp.md#jmpc) | [JMPC (BC)](doc/jmp.md#jmpc) | <a href="#note-a">NOP<sup>[a]</sup></a> | [DEC EE](doc/dec.md) | <a href="#note-a">NOP<sup>[a]</sup></a> | <a href="#note-a">NOP<sup>[a]</sup></a> | <a href="#note-a">NOP<sup>[a]</sup></a> | [JSNC label](doc/jsr.md#jsnc) | [JSRC NN](doc/jsr.md#jsrc) | [JSRC (BC)](doc/jsr.md#jsrc) | <a href="#note-a">NOP<sup>[a]</sup></a> |
 | **8x** | [ADDZ](doc/add.md#add-addz) | [ADD A](doc/add.md#add-addz) | [ADD B](doc/add.md#add-addz) | [ADD C](doc/add.md#add-addz) | [ADD #N](doc/add.md#add-addz) | [ADD NN](doc/add.md#add-addz) | [ADD (BC)](doc/add.md#add-addz) | [INC A](doc/inc.md) | [ADCZ](doc/add.md#adc-adcz) | [ADC A](doc/add.md#adc-adcz) | [ADC B](doc/add.md#adc-adcz) | [ADC C](doc/add.md#adc-adcz) | [ADC #N](doc/add.md#adc-adcz) | [ADC NN](doc/add.md#adc-adcz) | [ADC (BC)](doc/add.md#adc-adcz) | [INC B](doc/inc.md) |
 | **9x** | [SUBZ](doc/sub.md#sub-subz) | [SUB A](doc/sub.md#sub-subz) | [SUB B](doc/sub.md#sub-subz) | [SUB C](doc/sub.md#sub-subz) | [SUB #N](doc/sub.md#sub-subz) | [SUB NN](doc/sub.md#sub-subz) | [SUB (BC)](doc/sub.md#sub-subz) | [INC C](doc/inc.md) | [SBCZ](doc/sub.md#sbc-sbcz) | [SBC A](doc/sub.md#sbc-sbcz) | [SBC B](doc/sub.md#sbc-sbcz) | [SBC C](doc/sub.md#sbc-sbcz) | [SBC #N](doc/sub.md#sbc-sbcz) | [SBC NN](doc/sub.md#sbc-sbcz) | [SBC (BC)](doc/sub.md#sbc-sbcz) | [DEC A](doc/dec.md) |
-| **Ax** | <a href="#note-a">NOP<sup>[a]</sup></a> | [LSR A](doc/lsr.md) | [LSR B](doc/lsr.md) | [LSR C](doc/lsr.md) | <a href="#note-b">NOP<sup>[b]</sup></a> | [LSR NN](doc/lsr.md) | [LSR (BC)](doc/lsr.md) | [DEC B](doc/dec.md) | <a href="#note-a">NOP<sup>[a]</sup></a> | [ROR A](doc/ror.md) | [ROR B](doc/ror.md) | [ROR C](doc/ror.md) | <a href="#note-b">NOP<sup>[b]</sup></a> | [ROR NN](doc/ror.md) | [ROR (BC)](doc/ror.md) | [DEC C](doc/dec.md) |
+| **Ax** | [LDA P](doc/ldx.md#lda-ldaz) | [LSR A](doc/lsr.md) | [LSR B](doc/lsr.md) | [LSR C](doc/lsr.md) | [JPVS label](doc/jmp.md#jpvs) | [LSR NN](doc/lsr.md) | [LSR (BC)](doc/lsr.md) | [DEC B](doc/dec.md) | <a href="#note-a">NOP<sup>[a]</sup></a> | [ROR A](doc/ror.md) | [ROR B](doc/ror.md) | [ROR C](doc/ror.md) | [JPVC label](doc/jmp.md#jpvc) | [ROR NN](doc/ror.md) | [ROR (BC)](doc/ror.md) | [DEC C](doc/dec.md) |
 | **Bx** | <a href="#note-a">NOP<sup>[a]</sup></a> | [ASL A](doc/asl.md) | [ASL B](doc/asl.md) | [ASL C](doc/asl.md) | <a href="#note-b">NOP<sup>[b]</sup></a> | [ASL NN](doc/asl.md) | [ASL (BC)](doc/asl.md) | [NEG](doc/neg.md) | <a href="#note-a">NOP<sup>[a]</sup></a> | [ROL A](doc/rol.md) | [ROL B](doc/rol.md) | [ROL C](doc/rol.md) | <a href="#note-b">NOP<sup>[b]</sup></a> | [ROL NN](doc/rol.md) | [ROL (BC)](doc/rol.md) | [INC (BC)](doc/inc.md) |
 | **Cx** | [ORZ](doc/or.md#ora-orz) | [ORA A](doc/or.md#ora-orz) | [ORA B](doc/or.md#ora-orz) | [ORA C](doc/or.md#ora-orz) | [ORA #N](doc/or.md#ora-orz) | [ORA NN](doc/or.md#ora-orz) | [ORA (BC)](doc/or.md#ora-orz) | [INV B](doc/inv.md) | [NORZ](doc/or.md#nor-norz) | [NOR A](doc/or.md#nor-norz) | [NOR B](doc/or.md#nor-norz) | [NOR C](doc/or.md#nor-norz) | [NOR #N](doc/or.md#nor-norz) | [NOR NN](doc/or.md#nor-norz) | [NOR (BC)](doc/or.md#nor-norz) | [INV C](doc/inv.md) | 
 | **Dx** | [ANDZ](doc/and.md#and-andz) | [AND A](doc/and.md#and-andz) | [AND B](doc/and.md#and-andz) | [AND C](doc/and.md#and-andz) | [AND #N](doc/and.md#and-andz) | [AND NN](doc/and.md#and-andz) | [AND (BC)](doc/and.md#and-andz) | [SED](doc/set.md#sed) | [NNDZ](doc/and.md#nnd-nndz) | [NND A](doc/and.md#nnd-nndz) | [NND B](doc/and.md#nnd-nndz) | [NND C](doc/and.md#nnd-nndz) | [NND #N](doc/and.md#nnd-nndz) | [NND NN](doc/and.md#nnd-nndz) | [NND (BC)](doc/and.md#nnd-nndz) | [CLD](doc/clx.md#cld) | 
