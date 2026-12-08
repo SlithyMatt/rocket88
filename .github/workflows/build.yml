@@ -1,0 +1,151 @@
+name: Build
+
+# Tests the core and the assembler, and builds the release downloads. Pushing a
+# v* tag also publishes them as a GitHub release; the message of an annotated
+# tag becomes the release notes' "What's new" section.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Icarus Verilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: Assembler tests
+        run: make -C tools/r88asm test
+      - name: Documentation examples
+        run: python3 tools/check_doc_examples.py
+      # The testbenches exit 0 even when a check fails, so look for PASS
+      - name: Instruction set testbench
+        working-directory: verilog
+        run: |
+          iverilog -g2005 -o sim/tb.vvp sim/tb_Rocket88.v Rocket88.v r88_*.v
+          for clock in "" +fastclk; do
+            vvp -n sim/tb.vvp $clock | tee sim/tb.log
+            grep -q '^PASS' sim/tb.log && ! grep -qE 'FAIL' sim/tb.log
+          done
+      - name: Computer testbenches
+        run: |
+          python3 tools/build_system_roms.py verilog/system/examples/smoke_test.asm
+          cp verilog/system/boot.mem verilog/sim/smoke_test.mem
+          python3 tools/build_system_roms.py
+          cd verilog
+          for tb in system smoke; do
+            iverilog -g2005 -DSIMULATION -o sim/$tb.vvp sim/tb_$tb.v sim/sdram_model.v sim/ps2_device.v \
+                c4board.v system/*.v Rocket88.v r88_*.v
+            args=
+            if [ $tb = smoke ]; then args=+boot=sim/smoke_test.mem; fi
+            vvp -n sim/$tb.vvp $args | tee sim/$tb.log
+            grep -q '^PASS' sim/$tb.log && ! grep -qE 'FAIL' sim/$tb.log
+          done
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build r88asm (Apple Silicon)
+        run: |
+          mkdir r88asm-macos
+          cc -arch arm64 -std=c99 -Wall -Wextra -pedantic -O2 -o r88asm-macos/r88asm tools/r88asm/r88asm.c
+          strip r88asm-macos/r88asm
+          codesign --force --sign - r88asm-macos/r88asm
+          r88asm-macos/r88asm -o showcase.bin tools/r88asm/examples/showcase.asm
+          zip -r r88asm-macos.zip r88asm-macos
+      - uses: actions/upload-artifact@v7
+        with:
+          name: r88asm-macos
+          path: r88asm-macos.zip
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build r88asm (64-bit)
+        run: |
+          mkdir r88asm-windows
+          gcc -std=c99 -Wall -Wextra -O2 -static -s -o r88asm-windows/r88asm.exe tools/r88asm/r88asm.c
+          r88asm-windows/r88asm.exe -o showcase.bin tools/r88asm/examples/showcase.asm
+          7z a r88asm-windows.zip r88asm-windows
+      - uses: actions/upload-artifact@v7
+        with:
+          name: r88asm-windows
+          path: r88asm-windows.zip
+          if-no-files-found: error
+
+  # On macOS for its Chrome and the fonts the datasheet's style names
+  datasheet:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Make the datasheet
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install markdown
+          # v1.0-beta.2 -> file name v1.0-beta.2, cover "v1.0 beta 2"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            name=$GITHUB_REF_NAME
+            cover=$(echo "$name" | sed -E 's/-([a-z]+)\./ \1 /')
+          else
+            name=dev-${GITHUB_SHA:0:7}
+            cover="development build"
+          fi
+          "$RUNNER_TEMP/venv/bin/python" tools/make_datasheet.py "ROCKET88_Datasheet_$name.pdf" "$cover" | tee datasheet.log
+          grep -q ' 0 broken links' datasheet.log
+      - uses: actions/upload-artifact@v7
+        with:
+          name: datasheet
+          path: ROCKET88_Datasheet_*.pdf
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [test, macos, windows, datasheet]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$GITHUB_REF_NAME
+          title="ROCKET88 $(echo "$tag" | sed -E 's/-([a-z]+)\./ \1 /')"
+          # checkout leaves a lightweight tag; fetch the real one for its message
+          git fetch --force origin "refs/tags/$tag:refs/tags/$tag"
+          {
+            if [ "$(git cat-file -t "$tag")" = tag ]; then
+              echo "## What's new"
+              git tag -l --format='%(contents)' "$tag"
+              echo
+            fi
+            sed -e "s/@TAG@/$tag/g" -e "s|@REPO@|$GITHUB_REPOSITORY|g" .github/release-notes.md
+          } > notes.md
+          prerelease=
+          case $tag in *-*) prerelease=--prerelease ;; esac
+          gh release create "$tag" dist/* --verify-tag --title "$title" --notes-file notes.md $prerelease
