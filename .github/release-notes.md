@@ -3,6 +3,7 @@
 |---|---|
 | **ROCKET88_Datasheet_@TAG@.pdf** | The datasheet: the architecture, instruction set, every instruction, the assembler and the reference computer, in one PDF |
 | **r88asm-windows.zip** | The r88asm assembler for Windows (64-bit) |
+| **r88asm-linux.zip** | The r88asm assembler for Linux (x86-64, statically linked) |
 | **r88asm-macos.zip** | The r88asm assembler for macOS 15 or later on Apple Silicon |
 | **Source code** | The CPU core (Verilog, in `verilog/`), the assembler's C source (`tools/r88asm/`) and the docs |
 

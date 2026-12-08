@@ -50,6 +50,25 @@ jobs:
             grep -q '^PASS' sim/$tb.log && ! grep -qE 'FAIL' sim/$tb.log
           done
 
+  # Static, so it runs on any distribution
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build r88asm (x86-64)
+        run: |
+          mkdir r88asm-linux
+          gcc -std=c99 -Wall -Wextra -pedantic -O2 -static -s -o r88asm-linux/r88asm tools/r88asm/r88asm.c
+          file r88asm-linux/r88asm | grep -q 'x86-64.*statically linked'
+          r88asm-linux/r88asm -o showcase.bin tools/r88asm/examples/showcase.asm
+          zip -r r88asm-linux.zip r88asm-linux
+      - uses: actions/upload-artifact@v7
+        with:
+          name: r88asm-linux
+          path: r88asm-linux.zip
+          if-no-files-found: error
+
   macos:
     runs-on: macos-15
     timeout-minutes: 15
@@ -119,7 +138,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [test, macos, windows, datasheet]
+    needs: [test, linux, macos, windows, datasheet]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
