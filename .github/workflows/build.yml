@@ -33,7 +33,10 @@ jobs:
           iverilog -g2005 -o sim/tb.vvp sim/tb_Rocket88.v Rocket88.v r88_*.v
           for clock in "" +fastclk; do
             vvp -n sim/tb.vvp $clock | tee sim/tb.log
-            grep -q '^PASS' sim/tb.log && ! grep -qE 'FAIL' sim/tb.log
+            if ! grep -q '^PASS' sim/tb.log || grep -q 'FAIL' sim/tb.log; then
+              echo "::error::tb_Rocket88 $clock failed"
+              exit 1
+            fi
           done
       - name: Computer testbenches
         run: |
@@ -47,7 +50,10 @@ jobs:
             args=
             if [ $tb = smoke ]; then args=+boot=sim/smoke_test.mem; fi
             vvp -n sim/$tb.vvp $args | tee sim/$tb.log
-            grep -q '^PASS' sim/$tb.log && ! grep -qE 'FAIL' sim/$tb.log
+            if ! grep -q '^PASS' sim/$tb.log || grep -q 'FAIL' sim/$tb.log; then
+              echo "::error::tb_$tb failed"
+              exit 1
+            fi
           done
 
   # Static, so it runs on any distribution
