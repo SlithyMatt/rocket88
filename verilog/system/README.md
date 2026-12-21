@@ -25,6 +25,7 @@ The first board is the Cyclone IV EP4CE6 development board ([board documentation
 
 ## Smoke Test
 [examples/smoke_test.asm](examples/smoke_test.asm) is the first program to run on a newly programmed board. It runs entirely inside the FPGA, without using the SDRAM, and polls everything without interrupts.
+
 * The screen shows eight color bars (white, yellow, cyan, green, magenta, red, blue and black), with a title at the bottom.
 * LED4 blinks about once a second, showing that the CPU and video are running.
 * Each key press on the PS/2 keyboard plays a 440 Hz beep for a quarter of a second and lights LED1 while it plays.
@@ -118,6 +119,7 @@ Unlisted addresses in the I/O page read as 0.
 
 ## Boot Program
 [boot.asm](boot.asm) tests the RAM at $0000-$BFFF and reports the result. It then shows a screen that:
+
 * echoes typing from the keyboard, with a blinking cursor and a key click;
 * moves a pointer with the mouse, where the left button draws and the right button erases;
 * draws a pattern in the bitmap.
@@ -126,6 +128,7 @@ The board's keys select bitmap mode (KEY1), change the border color (KEY2), clea
 
 ## Simulation
 [sim/tb_system.v](../sim/tb_system.v) runs the whole board top level with models of the SDRAM (which check its timing and protocol), a keyboard and a mouse. It boots the boot program and checks:
+
 * the screen, typing, the mouse pointer and drawing;
 * the sound, the frame interrupt and the VGA timing;
 * bitmap mode, the board's keys and the 7-segment display.

@@ -154,6 +154,7 @@ A macro is a named block of code with any number of parameters. Each time it's u
     STORE16 $3000, table+2      ; use it like an instruction
     STORE16 POINTER, BASE*2+$10 ; arguments can be any expression
 ```
+
 * `.macro NAME [param, ...]` starts a definition, and `.endmacro` (or `.endm`) ends it. A macro can have no parameters, or as many as you like, and must be used with exactly that many arguments, separated by commas.
 * An argument can be anything an operand or value can be: a number, a label, an expression, a register (`b`), an indirect operand (`(bc)`), a `#value`, or a `"string"`. Commas inside parentheses or quotes don't separate arguments.
 * An argument that's an expression is put in parentheses where it's substituted, so it keeps its meaning: with `x` as `1+2`, `#x*2` is `(1+2)*2`, which is 6. Use `.low` and `.high` on parameters as on any value.
@@ -177,6 +178,7 @@ This writes `examples/showcase.bin`, a 4 KB image of $F000-$FFFF, and a listing 
 
 ## Tests
 `make test` runs [tests/run_tests.py](tests/run_tests.py), which checks:
+
 * Every code example in the [instruction docs](../../doc) assembles to exactly the same bytes as the reference assembler in [tools/check_doc_examples.py](../check_doc_examples.py), whose output is run on the Verilog core to check the examples' results and cycle counts.
 * The example ROM and RAM programs from the main [README](../../README.md) are assembled together and run on the Verilog core, checking the interrupt vectors they set up in RAM.
 * Expressions, directives, Zero mode selection and all three output formats.

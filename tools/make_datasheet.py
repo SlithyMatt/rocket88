@@ -9,7 +9,9 @@ the instruction set reference (doc/instructions.md) and each instruction's
 page in the reference's order, then the assembler (tools/r88asm/README.md)
 and the reference computer (verilog/system/README.md), each starting on a new
 page. Links between the docs become links within the PDF; links to other
-files go to them on GitHub, at the commit being documented. VERSION (such as
+files go to them on GitHub, at the commit being documented. The README's
+opcode table is replaced by the one with cycle counts from
+tools/make_opcode_table.py, on a landscape page of its own. VERSION (such as
 "v1.0 beta 1") goes on the cover.
 
 Needs the Python package markdown (pip install markdown) and Google Chrome or
@@ -23,6 +25,8 @@ import sys
 import tempfile
 
 import markdown
+
+import make_opcode_table
 
 R88 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
@@ -58,6 +62,11 @@ EXTRA_CSS = """
 .toc ul { list-style: none; padding-left: 0; }
 .toc ul ul { padding-left: 6mm; columns: 2; column-gap: 8mm; font-size: 10pt; margin-top: 1.5mm; }
 .toc li { margin: 0 0 1.5mm; break-inside: avoid; }
+@page opcodes { size: landscape; margin: 12mm 14mm; }
+.opcodes { page: opcodes; }
+.opcodes h3 { margin-top: 0; }
+.optable { zoom: 0.56; }
+.optable td { height: 59px; }
 """
 
 
@@ -80,12 +89,24 @@ def slug(path):
     return "c-" + re.sub(r"[^a-z0-9]+", "-", os.path.splitext(path)[0].lower())
 
 
+def with_cycles(html):
+    """The README's HTML with its opcode table replaced by the one with cycles."""
+    html, n = re.subn(r'(<h3 id="opcode-table">.*?)<table>.*?</table>',
+                      lambda m: '<div class="opcodes">%s%s</div>' % (m.group(1), make_opcode_table.table_html()),
+                      html, count=1, flags=re.S)
+    if n != 1:
+        sys.exit("README.md: no opcode table found")
+    return html
+
+
 def render(path, ids, head):
     """One doc's HTML, with its ids made unique and its links rewritten."""
     src_dir = os.path.dirname(path)
     prefix = slug(path)
     html = markdown.markdown(open(os.path.join(R88, path), encoding="utf-8").read(),
                              extensions=["tables", "fenced_code", "toc", "sane_lists"])
+    if path == "README.md":
+        html = with_cycles(html)
     html = re.sub(r'\bid="([^"]*)"', lambda m: 'id="%s-%s"' % (prefix, m.group(1)), html)
 
     def link(m):
@@ -142,7 +163,7 @@ def main():
              % (version + " &middot; " if version else "", datetime.date.today().strftime("%B %Y"),
                 GITHUB, head, "SlithyMatt/rocket88 @ " + head[:7], toc_html))
     page = ('<!doctype html><html><head><meta charset="utf-8"><title>ROCKET88 Datasheet</title>'
-            '<style>%s%s</style></head><body>%s%s</body></html>' % (CSS, EXTRA_CSS, cover, "".join(parts)))
+            '<style>%s%s</style></head><body>%s%s</body></html>' % (CSS, make_opcode_table.CSS + EXTRA_CSS, cover, "".join(parts)))
     with tempfile.TemporaryDirectory() as tmp:
         html_path = os.path.join(tmp, "datasheet.html")
         open(html_path, "w", encoding="utf-8").write(page)

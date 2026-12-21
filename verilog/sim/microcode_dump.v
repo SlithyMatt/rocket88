@@ -151,6 +151,15 @@ task jumpFlag(input [3:0] hi, input value);
 	end
 endtask
 
+// Step to start listing an opcode from: after the steps it shares with others,
+// except that NOPs with no steps of their own list the fetch they end in, so
+// every opcode's last row is its real last step.
+function [3:0] firstStep(input isNN);
+	if (dec.isNop0) firstStep = 4'd0;						// ends after the opcode fetch
+	else if (dec.isNop2 || (dec.r_opcode == 8'hF7)) firstStep = 4'd2;	// ends after the NN fetch
+	else firstStep = isNN ? 4'd6 : 4'd2;
+endfunction
+
 integer op;
 reg [7:0] o;
 reg [8*8-1:0] g;
@@ -176,9 +185,9 @@ initial begin
 		$sformat(g, "%02h", o);
 		isNN = ((o[2:0] == 3'd5) && (o[7:4] != 4'hF)) || (o == 8'hF7);
 		isCond = (o[7:4] >= 4'h5) && (o[7:4] <= 4'h7) && (o[2:0] >= 3'd4) && (o[2:0] <= 3'd6);
-		if (o == 8'h00) sequence(g, "-", o, 4'd0, 1'b0, 8'hFA);					// opcode fetch
-		else if ((o == 8'h05) || (o == 8'hF7)) sequence(g, "-", o, 4'd2, 1'b0, 8'hFA);	// NN fetch
-		else if (isCond) begin
+		dec.r_opcode = o;
+		#1;
+		if (isCond) begin
 			// relative mode jumps when the flag is clear, NN/(BC) when it is set
 			jumpFlag(o[7:4], o[2:0] != 3'd4);
 			sequence(g, "taken", o, isNN ? 4'd6 : 4'd2, 1'b0, 8'hFA);
@@ -194,7 +203,7 @@ initial begin
 			sequence(g, "not taken", o, 4'd2, 1'b0, 8'hFA);
 			jumpFlag(4'h0, 1'b0);
 		end
-		else sequence(g, "-", o, isNN ? 4'd6 : 4'd2, 1'b0, 8'hFA);
+		else sequence(g, "-", o, firstStep(isNN), 1'b0, 8'hFA);
 	end
 
 	// Hardware interrupts run the BRK microcode with their own vector and no K

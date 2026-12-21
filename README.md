@@ -146,11 +146,13 @@ The Decoder acts as the main executive of the processor, reading the opcode into
 The Arithmetic-Logic Unit (ALU) handles all unary and binary operations performed by the processor. It has primary and secondary inputs that can be values taken from registers or the internal data bus, and then outputs to the internal data bus, where the result can be routed to a register, including the MC data register for writing to memory. The Decoder will handle the demuxing of the inputs, and the muxing of the output once the ALU completes its operation. The ALU will handle the following operations.
 
 Unary (secondary input ignored):
+
 * Pass Through
 * Shift left
 * Shift right
 
 Binary:
+
 * Add
 * Subtract
 * Or
@@ -305,17 +307,19 @@ Effectively the same as NOP, but also expects a two-byte operand that will be fe
 ### Documentation
 If you're reading this, you're there already! All the documentation is in markdown, mostly in the [doc](../../tree/main/doc) directory, which contains detailed information about each instruction, as linked in the [opcode table](#opcode-table) above.
 
-[tools/make_datasheet.py](tools/make_datasheet.py) puts all of it in one PDF, the datasheet (`python3 tools/make_datasheet.py ROCKET88_Datasheet.pdf`); each release has it built.
+[tools/make_datasheet.py](tools/make_datasheet.py) puts all of it in one PDF, the datasheet (`python3 tools/make_datasheet.py ROCKET88_Datasheet.pdf`); each release has it built. Its opcode table includes cycle counts; [tools/make_opcode_table.py](tools/make_opcode_table.py) draws the same table as a PNG (`python3 tools/make_opcode_table.py opcodes.png`).
 
 ### Verilog Core
 The code for implementing ROCKET88 on an FPGA is being written in the Verilog hardware description language (HDL). In the [verilog](../../tree/main/verilog) directory, you'll find the Verilog code, starting with [Rocket88.v](verilog/Rocket88.v), which is the top-level module for the core. The core doesn't depend on any board or toolchain, so you can import its .v files into a project for any board.
 
 The FPGA core differs from the conceptual pinout in two ways. These make it easier to embed in a larger system, such as a MiSTer core:
+
 * **Split data bus:** `dIn` and `dOut` replace the bidirectional data bus. The core samples `dIn` at the end of a step while `readMem` is high. `dOut` holds the byte to write while `writeMem` is high. To drive a real bidirectional bus, put `dOut` on it while `writeMem` is high and feed the bus back into `dIn`.
 * **Clock enable:** a `sysClock` edge ends a microcode step only when `clkEn` is high. On other edges nothing changes, and `extA`, `readMem` and `writeMem` hold. This lets the core run from a fast system clock at a lower step rate, or stretch a step until slow memory is ready (a wait state). Tie `clkEn` high to run one step per clock.
 
 #### Rocket88 Computer
 The [verilog/system](verilog/system) directory has a complete computer built around the core, with:
+
 * 64 KB of RAM, plus 8 MB of banked SDRAM;
 * VGA text and bitmap modes;
 * four-voice sound;
